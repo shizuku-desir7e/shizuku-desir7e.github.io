@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="以昇腾 310B + 2B 模型为例，用 Roofline 模型算清大模型推理的物理极限：Decode 为何被带宽钉死在 10 tokens/s、Prefill 的 2500 tokens/s 算力天花板、KV Cache 的读写双重暴击，以及 MFU/MBU 为什么必须分阶段看。">
+<title>戳破算力泡沫：从 Roofline 模型看大模型推理的物理极限</title>
+<!-- MathJax 渲染数学公式（polyfill.io 已删：域名 2024 年供应链事件后不可用，且现代浏览器无需 polyfill） -->
+<script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+<style>
+  :root {
+    --text: #1f2328;
+    --muted: #59636e;
+    --bg: #ffffff;
+    --surface: #f6f8fa;
+    --border: #d1d9e0;
+    --accent: #0969da;
+    --accent-soft: #ddf4ff;
+    --code-bg: #1f2328;
+    --code-text: #e6edf3;
+    --warn: #9a6700;
+    --warn-bg: #fff8c5;
+    --ok: #1a7f37;
+    --ok-bg: #dafbe1;
+    --danger: #cf222e;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+                 "Hiragino Sans GB", "Microsoft YaHei", "Source Han Sans SC",
+                 "Noto Sans CJK SC", sans-serif;
+    font-size: 17px;
+    line-height: 1.85;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap {
+    max-width: 780px;
+    margin: 0 auto;
+    padding: 56px 24px 120px;
+  }
+  header.post-header {
+    margin-bottom: 40px;
+    padding-bottom: 28px;
+    border-bottom: 1px solid var(--border);
+  }
+  header.post-header .kicker {
+    font-size: 13px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--accent);
+    font-weight: 600;
+    margin-bottom: 12px;
+  }
+  header.post-header .kicker a { color: inherit; }
+  header.post-header .kicker a:hover { text-decoration: none; opacity: 0.75; }
+  h1 {
+    font-size: 34px;
+    line-height: 1.3;
+    margin: 0 0 18px;
+    letter-spacing: -0.01em;
+  }
+  .lede {
+    font-size: 18px;
+    color: var(--muted);
+    line-height: 1.8;
+    margin: 0;
+  }
+  h2 {
+    font-size: 25px;
+    line-height: 1.4;
+    margin: 56px 0 18px;
+    padding-top: 12px;
+    letter-spacing: -0.01em;
+  }
+  h3 {
+    font-size: 19px;
+    line-height: 1.5;
+    margin: 34px 0 12px;
+    color: #2b3138;
+  }
+  p { margin: 0 0 18px; }
+  strong { font-weight: 700; }
+  em { font-style: normal; color: var(--muted); }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+
+  blockquote {
+    margin: 24px 0;
+    padding: 14px 20px;
+    background: var(--surface);
+    border-left: 4px solid var(--accent);
+    border-radius: 0 8px 8px 0;
+    color: #2b3138;
+  }
+  blockquote p:last-child { margin-bottom: 0; }
+
+  ul, ol { margin: 0 0 20px; padding-left: 26px; }
+  li { margin-bottom: 9px; }
+  li > ul, li > ol { margin-top: 9px; margin-bottom: 4px; }
+
+  code {
+    font-family: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+    font-size: 0.88em;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    padding: 1px 5px;
+  }
+  pre {
+    background: var(--code-bg);
+    color: var(--code-text);
+    padding: 18px 20px;
+    border-radius: 10px;
+    overflow-x: auto;
+    font-size: 14.5px;
+    line-height: 1.65;
+    margin: 22px 0;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    color: inherit;
+    font-size: inherit;
+  }
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 26px 0;
+    font-size: 15px;
+    line-height: 1.6;
+  }
+  thead th {
+    background: var(--surface);
+    text-align: left;
+    font-weight: 700;
+    color: #2b3138;
+    border-bottom: 2px solid var(--border);
+    padding: 11px 13px;
+    white-space: nowrap;
+  }
+  tbody td {
+    border-bottom: 1px solid var(--border);
+    padding: 10px 13px;
+    vertical-align: top;
+  }
+  tbody tr:nth-child(even) { background: #fbfcfd; }
+  tbody tr:hover { background: var(--accent-soft); }
+  table code { font-size: 0.85em; }
+
+  .formula {
+    font-family: "SFMono-Regular", Consolas, monospace;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 18px;
+    margin: 20px 0;
+    text-align: center;
+    font-size: 15.5px;
+    overflow-x: auto;
+  }
+
+  .highlight { color: var(--accent); font-weight: 700; }
+  .danger { color: var(--danger); font-weight: 700; }
+
+  @media (max-width: 640px) {
+    .wrap { padding: 36px 18px 80px; }
+    h1 { font-size: 27px; }
+    h2 { font-size: 22px; }
+    body { font-size: 16px; }
+    table { font-size: 13.5px; display: block; overflow-x: auto; white-space: nowrap; }
+    thead th, tbody td { white-space: normal; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="post-header">
+  <div class="kicker"><a href="/">← shizuku-desir7e 的博客</a></div>
+  <h1>戳破算力泡沫：从 Roofline 模型看大模型推理的物理极限</h1>
+  <p class="lede">
+    昇腾 310B 搭配 2B 小模型，用 Roofline 模型把推理的"物理天花板"算到个位数：Decode 为什么被带宽钉死、Prefill 的算力上限怎么推导、KV Cache 如何在读写两端同时暴击，以及 MFU/MBU 为什么必须分阶段看。
+  </p>
+</header>
+
+<blockquote>
+  "对吧，我们就要把模型 inference 的 MFU（算力利用率）提上去。"<br>
+  "是多少 teraflops per second？"<br>
+  "一个 forward pass 是多少 teraflops？"<br>
+  "处理多少 request per second？"
+</blockquote>
+
+<p>这几句常见的工程对话，揭示了推理优化的核心命题：<strong>不要迷信峰值算力，要找真正的物理短板。</strong></p>
+
+<p>今天，我们以边缘端极具代表性的组合——<strong>昇腾 310B（20T 高算力档）搭配 2B 小模型</strong>为例，利用 Roofline 模型（屋顶线模型），把大模型推理的"物理天花板"算得明明白白。</p>
+
+<h2>一、认识我们的"战场"</h2>
+<p>为了便于计算，我们先统一参数：</p>
+<ul>
+  <li><strong>硬件（310B 20T档）</strong>：FP16 峰值算力 <strong>10 TFLOPS</strong>，INT8 峰值算力 20 TOPS，内存带宽 <strong>25 GB/s</strong>。</li>
+  <li><strong>模型（2B 参数）</strong>：FP16 精度占用 <strong>4 GB</strong> 内存；INT8 精度占用 <strong>2 GB</strong> 内存。</li>
+</ul>
+<p>这里有一个极其重要的概念区分：</p>
+<ol>
+  <li><strong>计算量（FLOPs）</strong>：代表"工作量"。无论什么精度，单 Token 前向计算量固定为 <code>2 × 参数量 = 4 GFLOPs</code>。</li>
+  <li><strong>搬运量（Bytes）</strong>：代表"内存占用"。随精度不同而不同（FP16 为 4GB，INT8 为 2GB）。</li>
+</ol>
+
+<h2>二、Decode 阶段：宿命的"点"</h2>
+<p>在 Decode（逐字生成）阶段，每次只生成 1 个 Token。</p>
+<ul>
+  <li><strong>计算量</strong>：极小（4 GFLOPs）。</li>
+  <li><strong>搬运量</strong>：必须把整个模型权重读一遍。</li>
+  <li><strong>算术强度（Arithmetic Intensity）</strong>：<code>4 GFLOPs / 2 GB (INT8) = 2 FLOPs/Byte</code>。</li>
+</ul>
+<p>而 310B 硬件的机器平衡点 = <code>10 TFLOPS / 25 GB/s = 400 FLOPs/Byte</code>。</p>
+<p>因为 <strong>2 &lt;&lt; 400</strong>，Decode 阶段是极其典型的 <strong>Memory Bound（访存受限）</strong>。在 Roofline 图上，无论你的上下文多长，Decode 永远死死钉在坐标 <code>(X=2, Y极低)</code> 的这<strong>一个点</strong>上。</p>
+
+<h3>Decode 极限怎么算？</h3>
+<div class="formula">
+  \[ \text{Decode 理论极限 (Tokens/s)} = \frac{\text{内存带宽}}{\text{模型体积}} \]
+</div>
+<ul>
+  <li><strong>INT8（2GB）</strong>：\(25 \div 2 = 12.5 \text{ Tokens/s}\)。</li>
+  <li><strong>打上 85% 有效带宽折扣</strong>：\((25 \times 0.85) \div 2 = \mathbf{10.625 \text{ Tokens/s}}\)。</li>
+</ul>
+<p><strong>结论</strong>：即便算力再高，生成速度的物理天花板也被带宽卡死在 10 个 Token 左右。此时算力利用率（MFU）只有可怜的 0.21%，算力全在摸鱼。</p>
+
+<h2>三、Prefill 阶段：动态的"线"</h2>
+<p>Prefill（首字处理）阶段截然不同，它是一批 Token 一起进模型。</p>
+<ul>
+  <li><strong>计算量</strong>：\(N \times 4 \text{ GFLOPs}\)（随 Prompt 长度 N 线性增长）。</li>
+  <li><strong>搬运量</strong>：依然只读一次权重（4GB）。</li>
+</ul>
+<p>随着 Prompt 长度 \(N\) 的变化，Prefill 在 Roofline 图上是一条<strong>从左下角斜向上爬，直到撞上天花板的直线</strong>。这就引出了两个截然不同的受限区间：</p>
+
+<h3>1. 内存受限区（短 Prompt，\(N &lt; 400\)）</h3>
+<p>当读取 4GB 权重的时间（\(4GB / 25GB/s = 0.16\) 秒），大于计算 N 个 Token 的时间时，系统卡在内存上。</p>
+<div class="formula">
+  \[ \text{极限吞吐} = \frac{N}{0.16} = \mathbf{6.25 \times N} \]
+</div>
+<p><strong>解读</strong>：你输入的 Prompt 越长，越能摊薄那 0.16 秒读取权重的固定成本，吞吐量反而越高。</p>
+
+<h3>2. 计算受限区（长 Prompt，\(N \geq 400\)）</h3>
+<p>当 Prompt 足够长，计算时间反超了内存读取时间，瓶颈变成了芯片算力。</p>
+<div class="formula">
+  \[ \text{极限吞吐} = \frac{N}{N \times 0.004 / 10} = \mathbf{2500 \text{ Tokens/s}} \]
+</div>
+<p><strong>解读</strong>：注意这里 \(N\) 被约掉了！这意味着，只要 Prompt 超过 400，无论你输入 1000 还是 10000 个字，<strong>吞吐量永远死死钉在 2500 Tokens/s</strong>。这就是绝对算力天花板。</p>
+
+<h2>四、终极公式：Prefill 吞吐的极简算法</h2>
+<p>在长文本的算力受限区，我们可以提炼出一个极其精辟的终极公式。不需要看 Prompt 长度，直接算物理极限：</p>
+<div class="formula">
+  \[ \text{Prefill 极限吞吐} = \frac{1000 \text{ ms}}{\text{单 Token 计算耗时}} = \frac{1000 \text{ ms}}{(\text{单 Token 计算量} \div \text{极限算力})} \]
+</div>
+<p><strong>代入实例验证：</strong></p>
+<ul>
+  <li>单 Token 计算量：\(0.004 \text{ TFLOPs}\)</li>
+  <li>极限算力：\(10 \text{ TFLOPS}\)</li>
+  <li>单 Token 耗时 = \(0.004 \div 10 = 0.0004\) 秒 = \(0.4\) 毫秒</li>
+  <li>极限吞吐 = \(1000 \div 0.4 = \mathbf{2500 \text{ Tokens/s}}\)</li>
+</ul>
+<p><em>注意：此公式成立的大前提是必须处于长 Prompt 区间，且忽略了 KV Cache 写入和算子效率损耗。</em></p>
+
+<h2>五、核心：两个阶段的指标该怎么算？</h2>
+<p>用错指标，会得出毫无意义的数据。正确的姿势是：<strong>Prefill 看 MFU，Decode 看极限吞吐和 MBU。</strong></p>
+
+<h3>1. Prefill 指标：MFU（算力利用率）</h3>
+<p>在 Prefill 阶段，我们只关心芯片算力被榨干了多少。</p>
+<div class="formula">
+  \[ \text{MFU} = \frac{\text{实测吞吐 (Tokens/s)} \times \text{单 Token 计算量 (4 GFLOPs)}}{\text{硬件峰值算力 (10000 GFLOPs)}} \]
+</div>
+<p><em>实例</em>：假设长 Prompt 实测吞吐为 1250 Tokens/s。代入公式：\(1250 \times 4 / 10000 = \mathbf{50\%}\)。说明算子效率不错，如果低于 20% 就要去查框架底层了。</p>
+
+<h3>2. Decode 指标：MBU（带宽利用率）</h3>
+<p>Decode 阶段算 MFU 毫无意义，应该看带宽被榨干了多少。</p>
+<div class="formula">
+  \[ \text{MBU} = \frac{\text{实测吞吐 (Tokens/s)} \times \text{单次搬运量 (Bytes)}}{\text{物理内存带宽 (25 GB/s)}} \]
+</div>
+<p><em>实例</em>：实测生成 9 Tokens/s，INT8 模型（2GB）。MBU = \(9 \times 2 / 25 = \mathbf{72\%}\)。如果能做到 85%，说明内存调度已经极其完美。</p>
+
+<h2>六、隐形的带宽刺客：KV Cache 的双重暴击</h2>
+<p>前面我们的推导，都基于一个理想假设："每次只搬运模型权重"。但在真实的 LLM 推理中，还有一个随着对话变长而无限膨胀的怪物——<strong>KV Cache</strong>。它同时影响 Prefill 和 Decode，但在两个环节的表现完全不同。</p>
+
+<h3>1. 对 Decode 阶段：致命的"读"取延迟</h3>
+<p>在 Decode 阶段，生成第 \(t\) 个 Token 时，必须把前面 \(t-1\) 个 Token 的 K 和 V 从内存中<strong>读出来</strong>参与注意力计算。</p>
+<ul>
+  <li>当上下文很短（比如 100 Token），KV Cache 只有几十 MB，影响微乎其微。</li>
+  <li>当上下文极长（比如 20000 Token），KV Cache 的体积甚至会<strong>超过模型权重本身（达到 4GB）</strong>。</li>
+</ul>
+<p>此时，你每次生成 1 个 Token 需要搬运的数据量变成了 <code>4GB (权重) + 4GB (KV Cache) = 8GB</code>。在 25 GB/s 的带宽下，你的生成速度会从原本的 12.5 Tokens/s <span class="danger">暴跌至 3 Tokens/s</span>。</p>
+
+<h3>2. 对 Prefill 阶段：隐形的"写"入开销</h3>
+<p>在 Prefill 阶段，计算完 \(N\) 个 Token 的 Attention 后，系统必须把它们的 K 和 V <strong>写入</strong>到内存中供后续使用。</p>
+<p>原本在计算受限区，系统瓶颈在算力。但大量 KV Cache 的突发写入，会抢占那原本就不富裕的 25 GB/s 带宽，甚至打断"计算与搬运重叠"的流水线，导致你原本能跑到 70% 的 MFU，实际跑下来可能只有 60%。</p>
+
+<h3>破坏力量化公式</h3>
+<div class="formula">
+  \[ \text{KV Cache 体积} = 2 \times \text{层数} \times \text{隐藏层维度} \times \text{序列长度} \times \text{精度字节数} \]
+</div>
+<p><em>（注：公式前面的 2 代表 K 和 V 两个矩阵）。以 2B 模型为例，单 Token 的 KV Cache 约 0.2 MB。当序列长度达到 2 万时，KV Cache 体积将达到 4GB，与整个 FP16 模型权重等大！</em></p>
+
+<h2>七、如何突破物理极限？</h2>
+<p>掌握了上面的模型，优化方向变得异常清晰，核心就是<strong>"减少搬运量"</strong>和<strong>"压榨短板"</strong>：</p>
+<ol>
+  <li><strong>突破 Decode 瓶颈（向右平移点）</strong>：
+    <ul>
+      <li><strong>极致量化</strong>：FP16 变 INT8 或 INT4，模型体积减半，速度直接翻倍。</li>
+      <li><strong>Continuous Batching</strong>：同时处理多个用户请求，搬运量不变，计算量翻倍，把算术强度从 2 往上拉升，大幅提升系统总吞吐量。</li>
+    </ul>
+  </li>
+  <li><strong>对付 KV Cache（减少额外搬运）</strong>：
+    <ul>
+      <li><strong>GQA/MQA 架构</strong>：让多个 Head 共享一组 K/V，直接将 KV Cache 体积压缩 4-8 倍。</li>
+      <li><strong>KV Cache 量化</strong>：把 FP16 的 KV Cache 量化成 INT8，搬运量减半。</li>
+      <li><strong>PagedAttention</strong>：像管理虚拟内存一样管理 KV Cache，消除碎片，提高带宽利用率。</li>
+    </ul>
+  </li>
+  <li><strong>突破 Prefill 瓶颈（突破算力天花板）</strong>：
+    <ul>
+      <li>引入 <strong>FlashAttention</strong> 等融合算子，减少长上下文下 Attention 阶段频繁的 SRAM 读写溢出（Spill）。</li>
+      <li>如果算子优化到极限还是撞墙，那就只能花钱换算力更高的芯片了。</li>
+    </ul>
+  </li>
+</ol>
+
+<blockquote>
+  大模型推理调优不是玄学，而是算账。算清了算术强度、拐点和 KV Cache 的体积，你就拥有了透视硬件底层的上帝视角。
+</blockquote>
+
+</div>
+</body>
+</html>

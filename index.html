@@ -148,6 +148,17 @@
 <h2>Posts</h2>
 <ul class="post-list">
   <li class="post-item">
+    <div class="meta">2026-11-29 · 性能分析 · 约 12 分钟</div>
+    <h3><a href="/posts/2026-11-29-roofline-llm-inference-physical-limits.html">戳破算力泡沫：从 Roofline 模型看大模型推理的物理极限</a></h3>
+    <p>以昇腾 310B + 2B 模型为例，把推理性能从"感觉"变成"算账"：Decode 阶段为何被 25 GB/s 带宽钉死在 10 tokens/s（算力利用率仅 0.21%）、Prefill 的 2500 tokens/s 算力天花板如何推导、KV Cache 在读写两端的双重暴击，以及为什么 Prefill 该看 MFU 而 Decode 该看 MBU。</p>
+    <div class="tags">
+      <span class="tag">Roofline</span>
+      <span class="tag">LLM 推理</span>
+      <span class="tag">性能分析</span>
+      <span class="tag">MFU/MBU</span>
+    </div>
+  </li>
+  <li class="post-item">
     <div class="meta">2026-11-27 · 实验复盘 · 约 20 分钟</div>
     <h3><a href="/posts/2026-11-27-when-lora-learns-to-brake.html">当 LoRA 学会"刹车"：一次 Wan2.2 文旅视频微调实验的完整复盘</a></h3>
     <p>四张古建、三方对比、两次直觉被推翻、一个叫"路 B"的机制。从"感觉效果有问题"到"定位到优化动力学"的完整排查过程：v1 为何是负优化、v2 的清晰度提升藏着什么统计陷阱、五项误差分解如何把 flow matching loss 拆开看，以及为什么"调参救不了细节漂移"。</p>

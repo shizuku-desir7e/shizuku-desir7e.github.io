@@ -148,6 +148,17 @@
 <h2>Posts</h2>
 <ul class="post-list">
   <li class="post-item">
+    <div class="meta">2026-11-30 · 性能分析 · 约 10 分钟</div>
+    <h3><a href="/posts/2026-11-30-llm-inference-vram-guide.html">大模型推理显存占用完全指南：从理论公式到实战避坑</a></h3>
+    <p>显存里的"四座大山"：模型权重、KV Cache、激活值、框架开销。两个等价的 KV Cache 公式怎么选、GQA/MQA 压缩率速算、Llama 3 8B 实战代入、MLA 架构为什么公式全失效，以及部署规划时最好用的总显存估算法则 (权重+KV)×1.2。</p>
+    <div class="tags">
+      <span class="tag">LLM 推理</span>
+      <span class="tag">KV Cache</span>
+      <span class="tag">显存</span>
+      <span class="tag">部署</span>
+    </div>
+  </li>
+  <li class="post-item">
     <div class="meta">2026-11-29 · 性能分析 · 约 12 分钟</div>
     <h3><a href="/posts/2026-11-29-roofline-llm-inference-physical-limits.html">戳破算力泡沫：从 Roofline 模型看大模型推理的物理极限</a></h3>
     <p>以昇腾 310B + 2B 模型为例，把推理性能从"感觉"变成"算账"：Decode 阶段为何被 25 GB/s 带宽钉死在 10 tokens/s（算力利用率仅 0.21%）、Prefill 的 2500 tokens/s 算力天花板如何推导、KV Cache 在读写两端的双重暴击，以及为什么 Prefill 该看 MFU 而 Decode 该看 MBU。</p>

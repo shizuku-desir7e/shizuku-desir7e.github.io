@@ -148,6 +148,17 @@
 <h2>Posts</h2>
 <ul class="post-list">
   <li class="post-item">
+    <div class="meta">2026-11-30 · 学习笔记 · 约 25 分钟</div>
+    <h3><a href="/posts/2026-11-30-vq-vae-to-ltx-video-tokenizer-evolution.html">从 VQ-VAE 到 LTX-Video：生成式视觉 Tokenizer 与视频生成核心组件演进笔记</a></h3>
+    <p>把 VQ-VAE、VQGAN、LTX-Video 串成一条线：从"离散码本"的开端，到"对抗重建"的高保真，再到"高压缩时空 VAE + 解码去噪"的实时视频生成范式。含码本怎么从随机矩阵学成"视觉偏旁部首表"、去噪 VAE 解码器如何用残留噪声"脑补"高频细节，以及文本编码器从 T5+CLIP 到 HunyuanVideo MLLM+双向精炼器的演进。</p>
+    <div class="tags">
+      <span class="tag">VQ-VAE</span>
+      <span class="tag">VQGAN</span>
+      <span class="tag">LTX-Video</span>
+      <span class="tag">视频生成</span>
+    </div>
+  </li>
+  <li class="post-item">
     <div class="meta">2026-11-30 · 性能分析 · 约 10 分钟</div>
     <h3><a href="/posts/2026-11-30-llm-inference-vram-guide.html">大模型推理显存占用完全指南：从理论公式到实战避坑</a></h3>
     <p>显存里的"四座大山"：模型权重、KV Cache、激活值、框架开销。两个等价的 KV Cache 公式怎么选、GQA/MQA 压缩率速算、Llama 3 8B 实战代入、MLA 架构为什么公式全失效，以及部署规划时最好用的总显存估算法则 (权重+KV)×1.2。</p>

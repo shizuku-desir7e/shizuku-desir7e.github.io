@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="音视频联合生成模型的开源/闭源全景与参数规模（MiniMax H3 / MAGI-2 / MOVA / LTX-2 / Seedance 2.5 / Wan 3.0），文旅配音的几条落地路径（剪映、Voice-Pro、Linly-Dubbing、CosyVoice 3、IndexTTS-2.5、Wan 2.2-S2V），以及 AVGen-Bench、VABench、TTS Elo 榜等评测基准。">
+<title>视频与声音同时生成：从模型全景到文旅配音的务实选择</title>
+<style>
+  :root {
+    --text: #1f2328;
+    --muted: #59636e;
+    --bg: #ffffff;
+    --surface: #f6f8fa;
+    --border: #d1d9e0;
+    --accent: #0969da;
+    --accent-soft: #ddf4ff;
+    --code-bg: #1f2328;
+    --code-text: #e6edf3;
+    --warn: #9a6700;
+    --warn-bg: #fff8c5;
+    --ok: #1a7f37;
+    --ok-bg: #dafbe1;
+    --danger: #cf222e;
+    --danger-soft: #ffebe9;
+    --partial: #b25e00;
+    --partial-soft: #fff1e5;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+                 "Hiragino Sans GB", "Microsoft YaHei", "Source Han Sans SC",
+                 "Noto Sans CJK SC", sans-serif;
+    font-size: 17px;
+    line-height: 1.85;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap {
+    max-width: 780px;
+    margin: 0 auto;
+    padding: 56px 24px 120px;
+  }
+  header.post-header {
+    margin-bottom: 40px;
+    padding-bottom: 28px;
+    border-bottom: 1px solid var(--border);
+  }
+  header.post-header .kicker {
+    font-size: 13px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--accent);
+    font-weight: 600;
+    margin-bottom: 12px;
+  }
+  header.post-header .kicker a { color: inherit; }
+  header.post-header .kicker a:hover { text-decoration: none; opacity: 0.75; }
+  h1 {
+    font-size: 34px;
+    line-height: 1.3;
+    margin: 0 0 18px;
+    letter-spacing: -0.01em;
+  }
+  .lede {
+    font-size: 18px;
+    color: var(--muted);
+    line-height: 1.8;
+    margin: 0;
+  }
+  h2 {
+    font-size: 25px;
+    line-height: 1.4;
+    margin: 56px 0 18px;
+    padding-top: 12px;
+    letter-spacing: -0.01em;
+  }
+  h3 {
+    font-size: 19px;
+    line-height: 1.5;
+    margin: 34px 0 12px;
+    color: #2b3138;
+  }
+  p { margin: 0 0 18px; }
+  strong { font-weight: 700; }
+  em { font-style: normal; color: var(--muted); }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+
+  blockquote {
+    margin: 24px 0;
+    padding: 14px 20px;
+    background: var(--surface);
+    border-left: 4px solid var(--accent);
+    border-radius: 0 8px 8px 0;
+    color: #2b3138;
+  }
+  blockquote p:last-child { margin-bottom: 0; }
+
+  ul, ol { margin: 0 0 20px; padding-left: 26px; }
+  li { margin-bottom: 9px; }
+  li > ul, li > ol { margin-top: 9px; margin-bottom: 4px; }
+
+  code {
+    font-family: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+    font-size: 0.88em;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    padding: 1px 5px;
+  }
+
+  .callout {
+    margin: 24px 0;
+    padding: 16px 20px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+  }
+  .callout.warn { background: var(--warn-bg); border-color: #eac54f; }
+  .callout.ok   { background: var(--ok-bg); border-color: #8fd19e; }
+  .callout .label {
+    display: block;
+    font-size: 12.5px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    margin-bottom: 8px;
+  }
+  .callout.warn .label { color: var(--warn); }
+  .callout.ok .label { color: var(--ok); }
+  .callout ul, .callout ol { margin-bottom: 0; }
+  .callout li:last-child { margin-bottom: 0; }
+
+  .tag {
+    display: inline-block;
+    font-size: 12.5px;
+    font-weight: 600;
+    line-height: 1.6;
+    border-radius: 4px;
+    padding: 1px 8px;
+    margin-left: 6px;
+    vertical-align: middle;
+    white-space: nowrap;
+  }
+  .tag-open    { background: var(--ok-bg);       color: var(--ok); }
+  .tag-closed  { background: var(--danger-soft); color: var(--danger); }
+  .tag-partial { background: var(--partial-soft); color: var(--partial); }
+
+  @media (max-width: 640px) {
+    .wrap { padding: 36px 18px 80px; }
+    h1 { font-size: 27px; }
+    h2 { font-size: 22px; }
+    body { font-size: 16px; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="post-header">
+  <div class="kicker"><a href="/">← shizuku-desir7e 的博客</a></div>
+  <h1>视频与声音同时生成：从模型全景到文旅配音的务实选择</h1>
+  <p class="lede">
+    两条线索并到一起：先看清音视频联合生成模型的开源/闭源全景与参数规模，再落到文旅配音的几条可行路径，最后补上评估这些能力的榜单——判断"谁在什么维度上真的强"。
+  </p>
+</header>
+
+<p>"视频和声音同时生成"在过去一年里从一个模糊的概念，迅速分化为几条清晰的路径：有的模型一次前向就吐出带同步音频的片段，有的坚持开源但需要自己组装，有的能力顶尖却完全封闭。而当你真正回到"给一条文旅视频配上合适的声音"这个具体问题时，最有用的模型未必是最强的那个，而是最贴合你手头素材和工作流的那个。</p>
+
+<p>下面把两条线索并到一起：先看清联合生成模型的开源/闭源全景与参数规模，再落到文旅配音的几条可行路径，最后补上评估这些能力的榜单——它们能帮你判断"谁在什么维度上真的强"。</p>
+
+<h2>第一条线：音视频联合生成模型的全景</h2>
+
+<p>"联合生成"意味着模型在一次生成中<strong>同时创造画面和声音</strong>，而不是先生成视频、再贴一条音轨。目前这个方向上，开源与闭源的分界线非常清晰。</p>
+
+<h3>真正可本地运行的联合生成模型（开源 / 部分开源）</h3>
+
+<p><strong>MiniMax H3 / Pika H3 Flex</strong><span class="tag tag-open">开源</span>是目前开源侧最接近完整联合生成的入口。H3 用一套 Omni Transformer 同时去噪视频与音频 latent，输出 4–15 秒、32 kHz 立体声的联合音视频，默认短边 768p。H3-Base 的权重和代码已公开（Community License），可以在本地运行文生、图生、参考生音视频等核心任务；但高质量 2K 生成和 Context-IR 指令理解模块未随仓库发布，仍需官方 API。H3 是 <strong>33B Dense Transformer</strong>，所有参数每次前向全部激活，其中约 13B 位于 AdaLN 分支，推理时可预计算缓存。Pika 在此基础上开源的 H3 Flex 保留了原模型的 packed sequence、Qwen3-VL conditioner 和两个 VAE，主要改动在采样器，实现六步生成，并提供了 ComfyUI 工作流和 Hugging Face Diffusers 接入方式，是在消费级硬件上跑通联合生成的首选入口。另有社区量化版本标注为 14B，那是压缩后的衍生规格，不是原始全量参数。</p>
+
+<p><strong>MAGI-2</strong><span class="tag tag-partial">部分开源</span>分两个规格：Preview 版为 <strong>114B 总参数 / 约 6B 激活</strong>，旗舰版为 <strong>480B 总参数 / 约 28B 激活</strong>。目前已公开代码和权重的是 Preview 版，支持文生视频与首帧图生视频，当前片段约 10 秒、带声音；480B 旗舰版官方表示后续开源但尚未发布。在带音频图生视频的公开评测中，MAGI-2 旗舰版曾以 1165 Elo 略高于 Seedance 2.5 的 1161，但文生视频带音频略低（1150 vs 1155），差距在统计区间内有重叠，不能概括为"全面超越"。</p>
+
+<p><strong>MOVA</strong><span class="tag tag-open">完全开源</span>是 OpenMOSS 团队的 fully open-source 方案，采用 <strong>32B 总参数 MoE 架构，推理时激活 18B</strong>，提供图到视频音频和文到视频音频的完整框架，能生成唇形同步语音、环境音效和内容对齐的音乐。它是学术研究和二次开发中开源彻底程度较高的选择。</p>
+
+<p><strong>LTX-2</strong><span class="tag tag-open">开源</span>采用非对称双流 DiT：<strong>视频流 14B + 音频流 5B</strong>，两流通过双向交叉注意力耦合，总参数量约 <strong>19B</strong>（另有"22B 扩散 transformer"的说法，可能对应不同版本或包含额外组件的统计口径）。它较早被广泛引用，强调在开源系统中以较低计算成本达到可用的视听质量，适合作为研究和对比实验的基线。AVGen-Bench 中出现的 LTX-2.3 开源版本得分为 59.97，在纯开源模型中处于前列。</p>
+
+<p>此外，<strong>UniAVGen、JavisDiT++、DreamID-Omni</strong> 等也在学术论文中公开了代码和权重，分别侧重任务统一性、偏好对齐和可控人物生成，但工程成熟度与 H3 Flex / MAGI-2 Preview 不在同一量级。</p>
+
+<h3>明确闭源或不可获取权重的模型</h3>
+
+<p><strong>Seedance 2.5</strong><span class="tag tag-closed">完全闭源</span>是字节跳动的旗舰原生音视频联合生成模型，单次可生成 30 秒叙事内容，支持多达 50 个参考素材。但它的开源答案没有模糊空间：<strong>没有权重、没有 checkpoint、没有仓库、没有许可证</strong>，仅通过托管 API 和消费级产品提供。字节跳动未公开其参数量、训练数据和算力，也没有公开发布的 benchmark。它在 AVGen-Bench 上的前代 Seedance 2.0 总分为 72.07，是榜单中已列出的最高分之一，可以作为效果参照。</p>
+
+<p><strong>Wan 3.0</strong><span class="tag tag-closed">闭源</span>在能力上支持原生音画同步，但开源线明确止步于 Wan 2.2。Wan 2.2 系列（Apache 2.0）可以完全本地部署，但它的文生视频 / 图生视频本身不出声音，音画同步需要依赖 <strong>S2V（语音驱动视频）</strong> 模型——输入一段已有音频，让画面中的人物口型去匹配它。Wan 3.0 未发布任何权重、代码仓库或许可证，仅以托管 API 形式存在，官方也未公布可验证的参数量。</p>
+
+<p><strong>Qwen Omni</strong><span class="tag tag-closed">模型闭源 / 工具链开源</span>的定位是全模态 Agent，强项在理解长视频、翻译、编辑和对话，而非从零联合生成画面和声音。Qwen3.8-Omni 本身闭源，采用稀疏 MoE 架构，<strong>总参数约 125B，每 token 激活约 6B</strong>，外加 51B n-gram embedding 表和 4B 多 token 预测模块，仅通过 API 提供服务。官方开源的是配套插件框架 Qwen-MM-Plugins，用于帮助开发者集成其音视频处理能力。</p>
+
+<p><strong>S2V 的位置</strong>：Wan 2.2-S2V 是一个值得单独留意的组件。名称中的"14B"指的是每步激活参数，底层是 <strong>27B 总参数 MoE、每步激活 14B</strong>。它解决的是"已有一段配音音频，让人物口型对齐"的问题，而不是从文本同时创造画面和声音。在文旅视频有出镜人物需要对口型时，它是开源侧最直接的工程化选项之一。</p>
+
+<h2>第二条线：回到文旅配音，怎么落地</h2>
+
+<p>文旅视频配音的路径选择，首先取决于<strong>画面里有没有出镜人物需要对口型</strong>，以及<strong>你是否需要本地化、不按字符付费</strong>。</p>
+
+<p><strong>风景画面 + 画外旁白，没有出镜人物对口型</strong>，这是最简单、最可控的场景。最直接的成品化方案是<strong>剪映或讯飞智作</strong>：剪映的 AI 配音适合短视频或中等长度文旅推广；讯飞智作明确面向文旅与政务场景，提供超拟人 TTS，支持语速、语调、情感细节调节，如果视频需要导游或讲解员出镜，还可以结合虚拟数字人一并解决。</p>
+
+<p>如果需要本地化、数据不上云、不按字符付费，<strong>Voice-Pro 和 Linly-Dubbing</strong> 是两个成熟的一站式工作流。Voice-Pro 把"视频下载 → 人声分离 → 字幕识别 → 翻译 → 声音克隆配音 → 视频合成"打包成本地软件，整合 Whisper、Demucs、F5-TTS、CosyVoice 等模型，支持零样本声音克隆。Linly-Dubbing 在配音、翻译、声音克隆之外，额外集成了 Linly-Talker 的口型同步技术，可以对出镜人物口型进行匹配；它集成的 TTS 选项包括 Edge TTS、XTTS、CosyVoice、GPT-SoVITS，覆盖从快速可得到高质量克隆的不同需求。</p>
+
+<p>如果只需要一个高质量的"配音音频零件"，拿到剪映或 Linly-Dubbing 里组装，<strong>CosyVoice 3</strong> 和 <strong>IndexTTS-2.5</strong> 是当前开源 TTS 中最值得关注的两个引擎。CosyVoice 3 原生支持 <strong>18 种中文方言</strong>，在文旅内容需要地方特色时是明显的加分项；参数规模从 0.5B 扩展到 1.5B，论文中的 1.5B 版本为研究模型，实际开源可用的是 <strong>0.5B 轻量版本</strong>。IndexTTS-2.5 约 <strong>0.8B</strong>（GPT backbone），是 Bilibili 开源的零样本语音克隆模型，支持中、英、日、西、阿五语跨语种迁移和情感可控生成；它的核心长板是<strong>精确时长控制</strong>，适合旁白需要"卡"进特定镜头时长的场景。</p>
+
+<p><strong>有出镜人物直面镜头说话，且替换了配音</strong>，口型同步成为刚需。Linly-Dubbing 是开源方案中直接内置这一能力的；如果不使用 Linly-Dubbing，也可以先通过 CosyVoice / IndexTTS 生成配音音频，再交给 <strong>Wan 2.2-S2V</strong> 进行音频驱动视频，让人物口型匹配新音轨。后者更灵活，但流程更长。</p>
+
+<p><strong>想从文案直接生成带声音的文旅片段，而不是给现有视频配音</strong>，才是联合生成模型的主场。本地可尝试的首选是 MiniMax H3 的衍生开源版本（如 Pika H3 Flex），它提供了 ComfyUI 和 Diffusers 接入，能在消费级硬件上跑通带同步音频的生成。MAGI-2 Preview 可以作为第二个备选进行对比测试。Seedance 2.5 能力最强但完全闭源，只能通过 API 付费使用，无法本地部署或修改。</p>
+
+<h2>榜单与能力评估：谁在什么维度上真的强</h2>
+
+<p>音视频联合生成有一个独特的评测难题：传统视频生成可以用 VBench 衡量画面质量、时序一致性，但那些指标对"声音"这一半基本失语。当任务变成文本到音视频（T2AV）时，又没有真实音轨可以作为 ground-truth 来做参考式打分，解耦式方案的拼接痕迹和联合生成模型的端到端能力也难以用单一指标区分。因此，需要专门面向音视频联合生成的基准。</p>
+
+<p><strong>AVGen-Bench（Microsoft）</strong> 是目前最直接可读的 T2AV 排行榜之一，强调联合音视频评估和多维细粒度打分。它的总榜将 <strong>Seedance 2.0 排在首位（72.07）</strong>，Veo 3.1-fast（67.87）和 Veo 3.1-quality（66.28）紧随其后，Sora-2 为 64.16，Wan2.6 为 62.97。开源侧最高的是 <strong>LTX-2.3（59.97）</strong>；NanoBanana2 + MOVA 组合、纯 LTX-2、Emu3.5 + MOVA 组合、Wan2.2 + HunyuanVideo-Foley 组合依次排在 58.10 到 53.29 之间。这意味着：如果你想要开源可本地运行的联合生成，LTX-2.3 和 MOVA 相关组合是目前在公开基准上被量化验证过的选择，而不是只有 Demo 可看。</p>
+
+<p><strong>VABench（CVPR 2026）</strong> 的设计思路值得单独理解。它覆盖文本→音视频、图像→音视频和立体声三类任务，用"专家模型 + 多模态大模型"双轨共 15 个细粒度指标（外加 9 个立体声声学指标）做无参考评测，并用用户研究验证打分与人类偏好高度相关。它的关键贡献是把评测拆成两条轨道：能用专精模型量化的客观维度（同步、物理可信度等），和需要类人理解判断的高阶语义维度（情绪表现、叙事配合等），再辅以专门的立体声声学分析。对于文旅内容，这意味着"音画同步"不再是唯一标准；背景音乐与画面节奏的配合、环境声的空间感，同样是可被量化的能力维度。</p>
+
+<p><strong>TTS 侧</strong>，Artificial Analysis 的开源权重榜提供了基于盲测 Elo 的语音自然度排名。在当前公开数据中，Fish Audio Drama 3 以 1279 Elo 排在开源权重侧前列，Breeze TTS 2（1229）和 Ming-3.0-tts（1182）紧随其后；你之前关注的 <strong>Kokoro 82M v1.0</strong> 也在榜上（Elo 1060），它的优势不在绝对自然度，而在极小的体积和极低的部署成本。如果你在 CosyVoice 3 和 IndexTTS-2.5 之间犹豫，这个榜单不能直接回答"哪个更适合中文文旅"，但它提供了一个参照：开源 TTS 的第一梯队已经不再由大厂 API 独占，轻量本地模型在质量上也能进入可用区间。</p>
+
+<p><strong>视频理解 / 描述侧</strong>，如果你走的是"视频 → 理解 → 文案 → 配音"的管线，CLIP-CC-Bench 和 OmniCapBench 是两个相关的基准。CLIP-CC-Bench 评估段落级视频描述的连贯性与覆盖度，VideoLLaMA3 在五项嵌入评判中获得了满分一致第一名；OmniCapBench 则专门做细粒度音视频字幕评估，Qwen3.5-Omni 系列在视觉、音频和音视频联合维度上都有被量化对比的数据。这些榜单的价值在于帮你判断：当你用某个 VLM 生成解说文案时，它在"结构化描述"和"音视频联合理解"上大致处在什么位置，而不是只看厂商发布的定性 Demo。</p>
+
+<p><strong>配音工具侧</strong>，2026 年 5 月一份基于 300 小时实测的横向评测从免费额度、音色数量、多角色能力、声音克隆和技术门槛等维度对比了 10 款主流工具。叮叮配音完全免费但无声音克隆；配朵朵适合日更且有字幕导出；媒小三支持 10 秒录音克隆和 1300+ 音色，适合短剧多角色；剪映内置配音技术门槛最低，适合快速成片；火山引擎 TTS 延迟 300–400ms，适合批量影视解说但需要编程接入。这份评测的局限在于它更多覆盖成品化工具，而非纯开源引擎，但它对"文旅视频需要多语言版本、多角色旁白、成本可控"这些实际约束有直接的参考价值。</p>
+
+<h2>一句话选择指南</h2>
+
+<div class="callout ok">
+  <span class="label">速查</span>
+  <ul>
+    <li><strong>给现有文旅视频配音、没有出镜人物</strong> → 剪映 / 讯飞智作（快速成品），或 Voice-Pro / Linly-Dubbing（本地开源一站式）。</li>
+    <li><strong>给现有视频配音、有出镜人物需要对口型</strong> → Linly-Dubbing（内置口型同步），或 TTS（CosyVoice 3 / IndexTTS-2.5）+ Wan 2.2-S2V 组合。</li>
+    <li><strong>想从文案直接生成带声音的文旅片段、且要本地运行</strong> → Pika H3 Flex（MiniMax H3 开源衍生版，33B）作为首选入口，MAGI-2 Preview（114B MoE / 6B 激活）作为对照候选；在 AVGen-Bench 上已被量化验证的开源联合生成基线是 LTX-2.3 和 MOVA 相关组合。</li>
+    <li><strong>只想要最好的联合生成效果、接受云端付费</strong> → Seedance 2.5 API。它的前代 Seedance 2.0 在 AVGen-Bench 上以 72.07 领先，但 2.5 本身尚未进入公开榜单，效果判断需要以官方 Demo 和实际试用为准。</li>
+    <li><strong>需要评估"谁在什么维度上强"</strong> → 音视频联合生成看 AVGen-Bench（直接可读的总榜）和 VABench（多维度、无参考、与人类偏好对齐的设计框架）；TTS 自然度看 Artificial Analysis 的开源权重 Elo 榜；视频描述质量看 CLIP-CC-Bench 和 OmniCapBench；成品化配音工具的成本与能力矩阵参考 300 小时横向评测。</li>
+  </ul>
+</div>
+
+</div>
+</body>
+</html>

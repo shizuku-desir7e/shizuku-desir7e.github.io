@@ -1,0 +1,480 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="九种常用损失函数的直觉、公式与 PyTorch 实现：MSE、MAE、Huber、交叉熵、Focal Loss、InfoNCE、CLIP、下一个 Token 预测、SFT 的 Loss Masking。每个都给出官方 API 与手写公式两种写法。">
+<title>九种常用损失函数：直觉、公式与 PyTorch 实现</title>
+<script>
+  MathJax = {
+    tex: {
+      inlineMath: [['$', '$'], ['\\(', '\\)']],
+      displayMath: [['$$', '$$'], ['\\[', '\\]']]
+    }
+  };
+</script>
+<script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+<style>
+  :root {
+    --text: #1f2328;
+    --muted: #59636e;
+    --bg: #ffffff;
+    --surface: #f6f8fa;
+    --border: #d1d9e0;
+    --accent: #0969da;
+    --accent-soft: #ddf4ff;
+    --code-bg: #1f2328;
+    --code-text: #e6edf3;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+                 "Hiragino Sans GB", "Microsoft YaHei", "Source Han Sans SC",
+                 "Noto Sans CJK SC", sans-serif;
+    font-size: 17px;
+    line-height: 1.85;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 780px; margin: 0 auto; padding: 56px 24px 120px; }
+  header.post-header {
+    margin-bottom: 40px;
+    padding-bottom: 28px;
+    border-bottom: 1px solid var(--border);
+  }
+  header.post-header .kicker {
+    font-size: 13px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--accent);
+    font-weight: 600;
+    margin-bottom: 12px;
+  }
+  header.post-header .kicker a { color: inherit; }
+  header.post-header .kicker a:hover { text-decoration: none; opacity: 0.75; }
+  h1 { font-size: 34px; line-height: 1.3; margin: 0 0 18px; letter-spacing: -0.01em; }
+  .lede { font-size: 18px; color: var(--muted); line-height: 1.8; margin: 0; }
+  h2 { font-size: 25px; line-height: 1.4; margin: 56px 0 18px; padding-top: 12px; letter-spacing: -0.01em; }
+  h3 { font-size: 17px; line-height: 1.5; margin: 28px 0 10px; color: #2b3138; }
+  p { margin: 0 0 18px; }
+  strong { font-weight: 700; }
+  em { font-style: normal; color: var(--muted); }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol { margin: 0 0 20px; padding-left: 26px; }
+  li { margin-bottom: 9px; }
+  code {
+    font-family: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+    font-size: 0.88em;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    padding: 1px 5px;
+  }
+  pre {
+    background: var(--code-bg);
+    color: var(--code-text);
+    padding: 18px 20px;
+    border-radius: 10px;
+    overflow-x: auto;
+    font-size: 14px;
+    line-height: 1.65;
+    margin: 18px 0 22px;
+  }
+  pre code { background: none; border: none; padding: 0; color: inherit; font-size: inherit; }
+  table { width: 100%; border-collapse: collapse; margin: 26px 0; font-size: 15px; line-height: 1.6; }
+  thead th {
+    background: var(--surface);
+    text-align: left;
+    font-weight: 700;
+    color: #2b3138;
+    border-bottom: 2px solid var(--border);
+    padding: 11px 13px;
+  }
+  tbody td { border-bottom: 1px solid var(--border); padding: 10px 13px; vertical-align: top; }
+  tbody tr:nth-child(even) { background: #fbfcfd; }
+  tbody tr:hover { background: var(--accent-soft); }
+  .formula {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 8px 18px;
+    margin: 18px 0;
+    overflow-x: auto;
+  }
+  .toc {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 20px 24px;
+    margin: 36px 0 8px;
+    font-size: 15.5px;
+  }
+  .toc .toc-title {
+    font-size: 12.5px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 10px;
+  }
+  .toc ol { margin: 0; padding-left: 22px; columns: 2; column-gap: 28px; }
+  .toc li { margin-bottom: 5px; break-inside: avoid; }
+  @media (max-width: 640px) {
+    .wrap { padding: 36px 18px 80px; }
+    h1 { font-size: 27px; }
+    h2 { font-size: 22px; }
+    body { font-size: 16px; }
+    table { font-size: 13.5px; display: block; overflow-x: auto; white-space: nowrap; }
+    thead th, tbody td { white-space: normal; }
+    pre { font-size: 12px; padding: 14px; }
+    .toc ol { columns: 1; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="post-header">
+  <div class="kicker"><a href="/">← shizuku-desir7e 的博客</a></div>
+  <h1>九种常用损失函数：直觉、公式与 PyTorch 实现</h1>
+  <p class="lede">
+    从回归的 MSE、MAE、Huber，到分类的交叉熵与 Focal Loss，再到对比学习的 InfoNCE、CLIP，以及大模型的下一个 Token 预测和 SFT 的损失掩码。每个损失函数讲三件事：它为什么是这个形式、公式和梯度、官方 API 与手写实现怎么写。
+  </p>
+</header>
+
+<table>
+  <thead>
+    <tr><th>损失函数</th><th>用在什么问题上</th><th>一句话定位</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><a href="#s1">MSE</a></td><td>回归</td><td>高斯误差假设下的最大似然，对离群点敏感</td></tr>
+    <tr><td><a href="#s2">MAE</a></td><td>回归</td><td>拉普拉斯误差假设下的最大似然，对离群点稳健</td></tr>
+    <tr><td><a href="#s3">Huber</a></td><td>回归</td><td>小误差二次、大误差线性，兼顾两者</td></tr>
+    <tr><td><a href="#s4">交叉熵</a></td><td>分类</td><td>用预测分布编码真实分布的平均编码长度</td></tr>
+    <tr><td><a href="#s5">Focal Loss</a></td><td>类别极不平衡的分类</td><td>给交叉熵乘上随样本变容易而衰减的权重</td></tr>
+    <tr><td><a href="#s6">InfoNCE</a></td><td>对比学习</td><td>把表征学习变成 K+1 选 1 的分类问题</td></tr>
+    <tr><td><a href="#s7">CLIP</a></td><td>图文对比预训练</td><td>在相似度矩阵的行、列两个方向各做一次交叉熵</td></tr>
+    <tr><td><a href="#s8">下一个 Token 预测</a></td><td>大模型预训练</td><td>对序列每个位置做词表上的交叉熵</td></tr>
+    <tr><td><a href="#s9">SFT 损失掩码</a></td><td>监督微调</td><td>只在回答部分计算交叉熵</td></tr>
+  </tbody>
+</table>
+
+<nav class="toc">
+  <div class="toc-title">目录</div>
+  <ol>
+    <li><a href="#s1">MSE 均方误差</a></li>
+    <li><a href="#s2">MAE 平均绝对误差</a></li>
+    <li><a href="#s3">Huber Loss</a></li>
+    <li><a href="#s4">交叉熵</a></li>
+    <li><a href="#s5">Focal Loss</a></li>
+    <li><a href="#s6">InfoNCE</a></li>
+    <li><a href="#s7">CLIP</a></li>
+    <li><a href="#s8">下一个 Token 预测</a></li>
+    <li><a href="#s9">SFT 监督微调</a></li>
+  </ol>
+</nav>
+
+<h2 id="s1">1. MSE 均方误差（Mean Squared Error，最小二乘）</h2>
+
+<h3>直觉</h3>
+<p>Legendre（1805）在计算彗星轨道时首次正式发表最小二乘法；Gauss（1809）从概率论角度给出了严格证明：当假设观测误差服从均值为 0 的高斯分布 $\epsilon \sim \mathcal{N}(0, \sigma^2)$ 时，<strong>最大化似然估计等价于最小化 MSE</strong>。MSE 对大误差施加平方级惩罚，梯度随误差线性增大，收敛速度快，但对离群点极度敏感。</p>
+
+<h3>公式</h3>
+<div class="formula">
+$$\mathcal{L}_{\text{MSE}} = \frac{1}{N} \sum_{i=1}^{N} (y_i - \hat{y}_i)^2$$
+</div>
+<p>它对预测值 $\hat{y}_i$ 的梯度为</p>
+<div class="formula">
+$$\frac{\partial \mathcal{L}_{\text{MSE}}}{\partial \hat{y}_i} = \frac{2}{N}(\hat{y}_i - y_i)$$
+</div>
+
+<h3>PyTorch 实现</h3>
+<pre><code>import torch
+import torch.nn.functional as F
+
+pred = torch.tensor([2.5, 0.0, 2.0, 8.0], requires_grad=True)
+target = torch.tensor([3.0, -0.5, 2.0, 7.0])
+
+# 1. 官方 API
+loss_api = F.mse_loss(pred, target)
+
+# 2. 手写公式实现
+loss_manual = ((pred - target) ** 2).mean()</code></pre>
+
+<h2 id="s2">2. MAE 平均绝对误差（Mean Absolute Error，最小绝对偏差）</h2>
+
+<h3>直觉</h3>
+<p>Boscovich（1757）在测量地球子午线弧长时最早提出最小化残差绝对值之和，即 $L_1$ 回归。在概率视角下，假设误差服从拉普拉斯分布时，最大似然估计等价于最小化 MAE。和 MSE 相比，MAE 对离群点的惩罚是线性的，稳健性更强；缺点是无论误差多大，梯度幅值都是常数，在最优点附近容易震荡，并且在零点处不可导。</p>
+
+<h3>公式</h3>
+<div class="formula">
+$$\mathcal{L}_{\text{MAE}} = \frac{1}{N} \sum_{i=1}^{N} \lvert y_i - \hat{y}_i \rvert$$
+</div>
+<p>它对预测值 $\hat{y}_i$ 的次梯度为</p>
+<div class="formula">
+$$\frac{\partial \mathcal{L}_{\text{MAE}}}{\partial \hat{y}_i} = \frac{1}{N}\,\text{sign}(\hat{y}_i - y_i)$$
+</div>
+<p>在 $y_i = \hat{y}_i$ 处，工程上通常取 $0$。</p>
+
+<h3>PyTorch 实现</h3>
+<pre><code>import torch
+import torch.nn.functional as F
+
+pred = torch.tensor([2.5, 0.0, 2.0, 8.0], requires_grad=True)
+target = torch.tensor([3.0, -0.5, 2.0, 7.0])
+
+# 1. 官方 API
+loss_api = F.l1_loss(pred, target)
+
+# 2. 手写公式实现
+loss_manual = torch.abs(pred - target).mean()</code></pre>
+
+<h2 id="s3">3. Huber Loss（平滑平均绝对误差）</h2>
+
+<h3>直觉</h3>
+<p>Peter J. Huber（1964）在稳健统计学中提出，目的是结合 MSE 与 MAE 的优点。误差小于阈值 $\delta$ 时采用二次惩罚：零点附近光滑可导，梯度随误差变小而衰减，有利于精准收敛。误差超过 $\delta$ 时切换为线性惩罚，限制离群点对梯度的支配。常数项 $-\frac{1}{2}\delta$ 保证函数在 $\lvert y - \hat{y} \rvert = \delta$ 处的函数值和一阶导数都连续。</p>
+
+<h3>公式</h3>
+<div class="formula">
+$$\mathcal{L}_{\delta}(y, \hat{y}) =
+\begin{cases}
+\dfrac{1}{2}(y - \hat{y})^2, & \text{if } \lvert y - \hat{y} \rvert \le \delta \\[6pt]
+\delta \left(\lvert y - \hat{y} \rvert - \dfrac{1}{2}\delta\right), & \text{if } \lvert y - \hat{y} \rvert &gt; \delta
+\end{cases}$$
+</div>
+
+<h3>PyTorch 实现</h3>
+<pre><code>import torch
+import torch.nn.functional as F
+
+pred = torch.tensor([2.5, 0.0, 2.0, 15.0], requires_grad=True)
+target = torch.tensor([3.0, -0.5, 2.0, 7.0])
+delta = 1.0
+
+# 1. 官方 API
+#    注意：F.smooth_l1_loss 的结果会额外除以 delta，F.huber_loss 才是上面的原公式
+loss_api = F.huber_loss(pred, target, delta=delta)
+
+# 2. 手写公式实现
+diff = torch.abs(pred - target)
+loss_manual = torch.where(
+    diff &lt;= delta,
+    0.5 * (diff ** 2),
+    delta * (diff - 0.5 * delta),
+).mean()</code></pre>
+
+<h2 id="s4">4. 交叉熵（Cross-Entropy）</h2>
+
+<h3>直觉</h3>
+<p>Claude Shannon（1948）奠定了信息论基础。交叉熵 $H(p, q) = H(p) + D_{\text{KL}}(p \Vert q)$ 衡量的是"用预测分布 $q$ 去编码真实分布 $p$"所需的平均信息量。在机器学习中，真实标签分布 $p$ 是固定的，它的熵 $H(p)$ 是常数，所以<strong>最小化交叉熵等价于最小化预测分布与真实分布的 KL 散度，也等价于最大化对数似然</strong>。</p>
+
+<h3>公式</h3>
+<p>对于 $C$ 分类问题，设真实分布为 $p$，模型输出 logits 为 $z$，预测概率 $q = \text{softmax}(z)$：</p>
+<div class="formula">
+$$\mathcal{L}_{\text{CE}} = -\sum_{c=1}^{C} p_c \log q_c$$
+</div>
+<p>当 $p$ 为 one-hot 编码、真实类别索引为 $y$ 时，上式退化为负对数似然：</p>
+<div class="formula">
+$$\mathcal{L}_{\text{CE}} = -\log q_y = -\log \frac{\exp(z_y)}{\sum_{c=1}^{C} \exp(z_c)}$$
+</div>
+
+<h3>PyTorch 实现</h3>
+<pre><code>import torch
+import torch.nn.functional as F
+
+logits = torch.randn(4, 5, requires_grad=True)  # (Batch=4, Classes=5)
+targets = torch.tensor([1, 0, 4, 2])            # 类别索引
+
+# 1. 官方 API（内部融合 LogSoftmax + NLLLoss，数值稳定）
+loss_api = F.cross_entropy(logits, targets)
+
+# 2. 手写公式实现（用 log_softmax 防止 exp 溢出）
+log_probs = logits - torch.logsumexp(logits, dim=-1, keepdim=True)
+loss_manual = -log_probs[torch.arange(logits.size(0)), targets].mean()</code></pre>
+
+<h2 id="s5">5. Focal Loss</h2>
+
+<h3>直觉</h3>
+<p>Lin et al.（ICCV 2017，RetinaNet）为解决单阶段目标检测中<strong>前景与背景类别极度不平衡</strong>而提出。海量的易分背景样本（例如 $p_t = 0.99$）单条损失很小，但数量庞大，累加后的梯度会淹没稀有的难分正样本。Focal Loss 在标准交叉熵前乘上一个动态调制因子 $(1 - p_t)^\gamma$：样本越容易分类（$p_t \to 1$），权重衰减越剧烈，模型因此被推向难分样本。</p>
+
+<h3>公式</h3>
+<p>定义 $p_t$ 为模型对真实类别的预测概率。二分类中，当 $y=1$ 时 $p_t = p$，当 $y=0$ 时 $p_t = 1 - p$：</p>
+<div class="formula">
+$$\mathcal{L}_{\text{FL}}(p_t) = -\alpha_t (1 - p_t)^\gamma \log(p_t)$$
+</div>
+<p>其中 $\gamma \ge 0$ 是聚焦参数，论文典型值为 $\gamma = 2$；$\gamma = 0$ 时退化为普通的加权交叉熵。$\alpha_t$ 是类别平衡权重，典型值为 $\alpha = 0.25$。</p>
+
+<h3>PyTorch 实现</h3>
+<pre><code>import torch
+import torch.nn.functional as F
+
+
+def binary_focal_loss(
+    logits: torch.Tensor,
+    targets: torch.Tensor,
+    alpha: float = 0.25,
+    gamma: float = 2.0,
+) -&gt; torch.Tensor:
+    # 利用 BCEWithLogitsLoss 稳定计算 -log(p_t)
+    bce_loss = F.binary_cross_entropy_with_logits(
+        logits, targets.float(), reduction="none"
+    )
+    p_t = torch.exp(-bce_loss)  # p_t = exp(-(-log(p_t)))
+    alpha_t = alpha * targets + (1 - alpha) * (1 - targets)
+    loss = alpha_t * ((1 - p_t) ** gamma) * bce_loss
+    return loss.mean()
+
+
+logits = torch.randn(8, requires_grad=True)
+targets = torch.tensor([1, 0, 0, 0, 1, 0, 0, 0])
+loss = binary_focal_loss(logits, targets)</code></pre>
+
+<h2 id="s6">6. InfoNCE（对比学习核心损失）</h2>
+
+<h3>直觉</h3>
+<p>van den Oord et al.（2018，Contrastive Predictive Coding）提出。它通过噪声对比估计来最大化表征之间互信息的下界，核心是把无监督表征学习转化成一个"K+1 选 1"的多分类任务：在嵌入空间中拉近查询样本与正样本的距离，同时推开它与 $K$ 个负样本的距离。</p>
+
+<h3>公式</h3>
+<p>给定查询表征 $q$、与之匹配的唯一正样本 $k_+$、$K$ 个负样本 $\{k_1, \dots, k_K\}$，以及温度超参数 $\tau &gt; 0$：</p>
+<div class="formula">
+$$\mathcal{L}_{\text{InfoNCE}} = -\log \frac{\exp(\text{sim}(q, k_+) / \tau)}{\exp(\text{sim}(q, k_+) / \tau) + \sum_{i=1}^{K} \exp(\text{sim}(q, k_i) / \tau)}$$
+</div>
+<p>其中 $\text{sim}(u, v) = \dfrac{u^{T} v}{\lVert u \rVert_2 \, \lVert v \rVert_2}$，通常取余弦相似度。温度系数 $\tau$ 越小，模型对困难负样本的惩罚越尖锐。</p>
+
+<h3>PyTorch 实现</h3>
+<pre><code>import torch
+import torch.nn.functional as F
+
+
+def infonce_loss(q: torch.Tensor, k: torch.Tensor, tau: float = 0.07) -&gt; torch.Tensor:
+    """In-batch negatives 写法：q 和 k 形状均为 (B, D)，第 i 个 q 与第 i 个 k 互为正样本。"""
+    q = F.normalize(q, dim=-1)
+    k = F.normalize(k, dim=-1)
+    logits = (q @ k.T) / tau  # (B, B)，对角线为正样本得分
+    labels = torch.arange(q.size(0), device=q.device)
+    return F.cross_entropy(logits, labels)
+
+
+q = torch.randn(16, 128, requires_grad=True)
+k = torch.randn(16, 128, requires_grad=True)
+loss = infonce_loss(q, k)</code></pre>
+
+<h2 id="s7">7. CLIP（对称图文对比损失）</h2>
+
+<h3>直觉</h3>
+<p>Radford et al.（ICML 2021）提出。CLIP 把 InfoNCE 扩展到图像与文本的跨模态预训练，并采用对称的双边交叉熵。在一个包含 $N$ 对图文样本 $\{(I_i, T_i)\}_{i=1}^N$ 的 batch 中，构建 $N \times N$ 的余弦相似度矩阵：对角线上的 $N$ 个元素是匹配的正样本对，其余 $N^2 - N$ 个元素都是负样本。模型同时在行方向（以图搜文）和列方向（以文搜图）计算交叉熵，再取平均。</p>
+
+<h3>公式</h3>
+<p>设 $L_2$ 归一化后的图像特征为 $I_i$、文本特征为 $T_j$，可学习温度参数为 $\tau$：</p>
+<div class="formula">
+$$\mathcal{L}_{I \to T} = -\frac{1}{N} \sum_{i=1}^{N} \log \frac{\exp(I_i \cdot T_i / \tau)}{\sum_{j=1}^{N} \exp(I_i \cdot T_j / \tau)}$$
+</div>
+<div class="formula">
+$$\mathcal{L}_{T \to I} = -\frac{1}{N} \sum_{i=1}^{N} \log \frac{\exp(T_i \cdot I_i / \tau)}{\sum_{j=1}^{N} \exp(T_i \cdot I_j / \tau)}$$
+</div>
+<div class="formula">
+$$\mathcal{L}_{\text{CLIP}} = \frac{1}{2} \left( \mathcal{L}_{I \to T} + \mathcal{L}_{T \to I} \right)$$
+</div>
+
+<h3>PyTorch 实现</h3>
+<pre><code>import torch
+import torch.nn.functional as F
+
+
+def clip_loss(
+    image_embeds: torch.Tensor,
+    text_embeds: torch.Tensor,
+    logit_scale: torch.Tensor,
+) -&gt; torch.Tensor:
+    """image_embeds, text_embeds: (N, D)；logit_scale: 可学习参数，对应 log(1 / tau)。"""
+    image_embeds = F.normalize(image_embeds, dim=-1)
+    text_embeds = F.normalize(text_embeds, dim=-1)
+
+    scale = logit_scale.exp().clamp(max=100.0)
+    logits_per_image = scale * (image_embeds @ text_embeds.T)  # (N, N)
+    logits_per_text = logits_per_image.T                       # (N, N)
+
+    labels = torch.arange(image_embeds.size(0), device=image_embeds.device)
+    loss_i2t = F.cross_entropy(logits_per_image, labels)
+    loss_t2i = F.cross_entropy(logits_per_text, labels)
+    return 0.5 * (loss_i2t + loss_t2i)
+
+
+img_feat = torch.randn(8, 512, requires_grad=True)
+txt_feat = torch.randn(8, 512, requires_grad=True)
+logit_scale = torch.tensor(2.6592, requires_grad=True)  # ln(1 / 0.07)
+loss = clip_loss(img_feat, txt_feat, logit_scale)</code></pre>
+
+<h2 id="s8">8. 大模型预训练：下一个 Token 预测</h2>
+
+<h3>直觉</h3>
+<p>Brown et al.（2020，GPT-3）验证了自回归语言建模在海量参数与数据下的扩展能力。按概率的链式法则，$P(x_1, \dots, x_T) = \prod_{t=1}^{T} P(x_t \mid x_{&lt;t})$。借助 Transformer 的因果注意力掩码，一次前向传播就能让位置 $t$ 的隐状态基于前缀 $x_{1 \dots t}$ 并行地预测下一个 token $x_{t+1}$。序列中所有 token 都参与交叉熵监督，训练信号非常密集。</p>
+
+<h3>公式</h3>
+<p>给定长度为 $T$ 的 token 序列 $x = (x_1, x_2, \dots, x_T)$，模型参数为 $\theta$：</p>
+<div class="formula">
+$$\mathcal{L}_{\text{NTP}}(\theta) = -\frac{1}{T-1} \sum_{t=1}^{T-1} \log P_\theta(x_{t+1} \mid x_1, x_2, \dots, x_t)$$
+</div>
+<p>工程实现的关键是<strong>错位对齐（shift）</strong>：用位置 $0 \sim T-2$ 的 logits 去对齐位置 $1 \sim T-1$ 的真实 token ID。</p>
+
+<h3>PyTorch 实现</h3>
+<pre><code>import torch
+import torch.nn.functional as F
+
+B, T, V = 2, 16, 32000  # Batch=2, SeqLen=16, VocabSize=32000
+logits = torch.randn(B, T, V, requires_grad=True)
+input_ids = torch.randint(0, V, (B, T))
+
+# Shift 对齐：位置 t 的输出预测位置 t+1 的 token
+shift_logits = logits[:, :-1, :].contiguous()  # (B, T-1, V)
+shift_labels = input_ids[:, 1:].contiguous()   # (B, T-1)
+
+loss = F.cross_entropy(
+    shift_logits.view(-1, V),
+    shift_labels.view(-1),
+)</code></pre>
+
+<h2 id="s9">9. SFT 监督微调：只对回答部分计算损失</h2>
+
+<h3>直觉</h3>
+<p>Ouyang et al.（2022，InstructGPT）在指令微调阶段确立了这一范式。一条训练样本由用户指令（prompt，$x$）和高质量回复（response，$y$）拼接而成。Prompt 是外部给定的条件，不是模型需要学着去生成的目标；强迫模型拟合用户的提问，还可能引起格式上的过拟合或退化。所以 SFT 阶段通过标签掩码只对 response 部分的 token 计算交叉熵：在 PyTorch 里把 prompt 和 padding 位置的标签设为 $-100$，也就是 <code>CrossEntropyLoss</code> 默认的 <code>ignore_index</code>。</p>
+
+<h3>公式</h3>
+<p>把指令和回答拼接成完整序列 $w = (x_1, \dots, x_m, y_1, \dots, y_n)$，总长 $T = m + n$。定义掩码 $M_t \in \{0, 1\}$：$w_t$ 属于 prompt 或 padding 时 $M_t = 0$，属于 response 时 $M_t = 1$。</p>
+<div class="formula">
+$$\mathcal{L}_{\text{SFT}}(\theta) = -\frac{1}{\sum_{t=1}^{T-1} M_{t+1}} \sum_{t=1}^{T-1} M_{t+1} \log P_\theta(w_{t+1} \mid w_1, \dots, w_t)$$
+</div>
+
+<h3>PyTorch 实现</h3>
+<pre><code>import torch
+import torch.nn.functional as F
+
+B, T, V = 2, 10, 32000
+logits = torch.randn(B, T, V, requires_grad=True)
+input_ids = torch.randint(10, V, (B, T))
+
+# 构造 labels：复制 input_ids，并把 prompt 部分置为 -100（ignore_index）
+labels = input_ids.clone()
+prompt_lens = [4, 6]  # 样本 0 的前 4 个 token 是 prompt，样本 1 的前 6 个是
+for i, p_len in enumerate(prompt_lens):
+    labels[i, :p_len] = -100
+
+# Shift 对齐。第一个 response token 是由最后一个 prompt token 预测出来的，
+# 所以 prompt 的标签要先置 -100 再 shift，不能反过来。
+shift_logits = logits[:, :-1, :].contiguous()
+shift_labels = labels[:, 1:].contiguous()
+
+# F.cross_entropy 默认 ignore_index=-100：跳过这些位置，并按有效 token 数求平均
+loss = F.cross_entropy(
+    shift_logits.view(-1, V),
+    shift_labels.view(-1),
+    ignore_index=-100,
+)</code></pre>
+
+</div>
+</body>
+</html>

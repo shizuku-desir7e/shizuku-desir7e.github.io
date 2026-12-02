@@ -148,6 +148,17 @@
 <h2>Posts</h2>
 <ul class="post-list">
   <li class="post-item">
+    <div class="meta">2026-12-02 · 基础笔记 · 约 20 分钟</div>
+    <h3><a href="/posts/2026-12-02-nine-loss-functions-formula-pytorch.html">九种常用损失函数：直觉、公式与 PyTorch 实现</a></h3>
+    <p>MSE、MAE、Huber、交叉熵、Focal Loss、InfoNCE、CLIP、下一个 Token 预测、SFT 的损失掩码。每个讲三件事：它为什么是这个形式（多数来自某种误差分布下的最大似然）、公式和梯度、官方 API 与手写实现两种写法，并注明两者不等价的地方（smooth_l1_loss 与 huber_loss）。</p>
+    <div class="tags">
+      <span class="tag">损失函数</span>
+      <span class="tag">PyTorch</span>
+      <span class="tag">对比学习</span>
+      <span class="tag">大模型训练</span>
+    </div>
+  </li>
+  <li class="post-item">
     <div class="meta">2026-12-02 · 工程复盘 · 约 12 分钟</div>
     <h3><a href="/posts/2026-12-02-wan22-5b-vram-bf16-master-weights.html">从 33B 全量微调到 Wan2.2-5B 显存实测：一份被 bf16 舍入坑出来的工程复盘</a></h3>
     <p>训练显存分四本账：权重、梯度、优化器状态、激活，每参数 16 字节是怎么来的，为什么混合精度不省状态显存。再用一次 Wan2.2-5B 的 bf16 静默失效（主力权重 50 步变化率 0.00%）说明 FP32 主权重为什么省不掉，比较主权重与随机舍入两种修复各花多少显存，最后用公式把单卡 63.5–66.7 GiB 的实测对上账。</p>

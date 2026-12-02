@@ -1,0 +1,416 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="训练显存分四本账：权重、梯度、优化器状态、激活。先算清每参数字节，再用一次 Wan2.2-5B 的 bf16 静默失效案例说明 FP32 主权重为什么不能省，比较 FP32 主权重与随机舍入两种修复的显存代价，最后用公式把实测显存对上账。">
+<title>从 33B 全量微调到 Wan2.2-5B 显存实测：一份被 bf16 舍入坑出来的工程复盘</title>
+<style>
+  :root {
+    --text: #1f2328;
+    --muted: #59636e;
+    --bg: #ffffff;
+    --surface: #f6f8fa;
+    --border: #d1d9e0;
+    --accent: #0969da;
+    --accent-soft: #ddf4ff;
+    --warn: #9a6700;
+    --warn-bg: #fff8c5;
+    --ok: #1a7f37;
+    --ok-bg: #dafbe1;
+    --danger: #cf222e;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+                 "Hiragino Sans GB", "Microsoft YaHei", "Source Han Sans SC",
+                 "Noto Sans CJK SC", sans-serif;
+    font-size: 17px;
+    line-height: 1.85;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 780px; margin: 0 auto; padding: 56px 24px 120px; }
+  header.post-header {
+    margin-bottom: 40px;
+    padding-bottom: 28px;
+    border-bottom: 1px solid var(--border);
+  }
+  header.post-header .kicker {
+    font-size: 13px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--accent);
+    font-weight: 600;
+    margin-bottom: 12px;
+  }
+  header.post-header .kicker a { color: inherit; }
+  header.post-header .kicker a:hover { text-decoration: none; opacity: 0.75; }
+  h1 { font-size: 34px; line-height: 1.3; margin: 0 0 18px; letter-spacing: -0.01em; }
+  .lede { font-size: 18px; color: var(--muted); line-height: 1.8; margin: 0; }
+  h2 { font-size: 25px; line-height: 1.4; margin: 56px 0 18px; padding-top: 12px; letter-spacing: -0.01em; }
+  h3 { font-size: 19px; line-height: 1.5; margin: 34px 0 12px; color: #2b3138; }
+  p { margin: 0 0 18px; }
+  strong { font-weight: 700; }
+  em { font-style: normal; color: var(--muted); }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol { margin: 0 0 20px; padding-left: 26px; }
+  li { margin-bottom: 9px; }
+  li > ul, li > ol { margin-top: 9px; margin-bottom: 4px; }
+  code {
+    font-family: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+    font-size: 0.88em;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    padding: 1px 5px;
+  }
+  .formula {
+    font-family: "SFMono-Regular", Consolas, monospace;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 18px;
+    margin: 20px 0;
+    font-size: 14.5px;
+    line-height: 1.75;
+    overflow-x: auto;
+    white-space: pre;
+  }
+  table { width: 100%; border-collapse: collapse; margin: 26px 0; font-size: 15px; line-height: 1.6; }
+  thead th {
+    background: var(--surface);
+    text-align: left;
+    font-weight: 700;
+    color: #2b3138;
+    border-bottom: 2px solid var(--border);
+    padding: 11px 13px;
+  }
+  tbody td { border-bottom: 1px solid var(--border); padding: 10px 13px; vertical-align: top; }
+  tbody tr:nth-child(even) { background: #fbfcfd; }
+  tbody tr:hover { background: var(--accent-soft); }
+  td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .callout {
+    margin: 24px 0;
+    padding: 16px 20px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+  }
+  .callout.warn { background: var(--warn-bg); border-color: #eac54f; }
+  .callout.ok   { background: var(--ok-bg); border-color: #8fd19e; }
+  .callout .label {
+    display: block;
+    font-size: 12.5px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    margin-bottom: 8px;
+  }
+  .callout.warn .label { color: var(--warn); }
+  .callout.ok .label { color: var(--ok); }
+  .callout p:last-child, .callout ul:last-child, .callout ol:last-child { margin-bottom: 0; }
+  .toc {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 20px 24px;
+    margin: 36px 0 8px;
+    font-size: 15.5px;
+  }
+  .toc .toc-title {
+    font-size: 12.5px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 10px;
+  }
+  .toc ol { margin: 0; padding-left: 22px; }
+  .toc li { margin-bottom: 5px; }
+  .bad { color: var(--danger); font-weight: 700; }
+  @media (max-width: 640px) {
+    .wrap { padding: 36px 18px 80px; }
+    h1 { font-size: 27px; }
+    h2 { font-size: 22px; }
+    body { font-size: 16px; }
+    table { font-size: 13.5px; display: block; overflow-x: auto; white-space: nowrap; }
+    thead th, tbody td { white-space: normal; }
+    .formula { font-size: 12px; padding: 12px 12px; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="post-header">
+  <div class="kicker"><a href="/">← shizuku-desir7e 的博客</a></div>
+  <h1>从 33B 全量微调到 Wan2.2-5B 显存实测：一份被 bf16 舍入坑出来的工程复盘</h1>
+  <p class="lede">
+    训练显存分四本账：权重、梯度、优化器状态、激活。这篇先把每参数多少字节算清，再用一次 Wan2.2-5B 的 bf16 训练失效案例说明 FP32 主权重为什么省不掉，最后用公式把实测显存对上账。
+  </p>
+</header>
+
+<nav class="toc">
+  <div class="toc-title">目录</div>
+  <ol>
+    <li><a href="#s1">四本账：每参数多少字节</a></li>
+    <li><a href="#s2">FP32 主权重为什么省不掉</a></li>
+    <li><a href="#s3">实证：Wan2.2-5B 的 bf16 静默失效</a></li>
+    <li><a href="#s4">两种修复怎么选</a></li>
+    <li><a href="#s5">视频 DiT 显存公式闭环</a></li>
+    <li><a href="#s6">优化手段按账本归类</a></li>
+    <li><a href="#s7">结论与未验证项</a></li>
+  </ol>
+</nav>
+
+<h2 id="s1">一、四本账：每参数多少字节</h2>
+
+<p>全参数训练的显存由四部分组成：<strong>权重、梯度、优化器状态、激活</strong>。前三项只和参数量、精度有关，每参数的字节数是固定的；激活项才随序列长度、batch 和是否重计算而变。</p>
+
+<p>梯度张量和权重张量元素数相同（每个参数对应一个偏导），所以精度相同时两者字节数相同。以 BF16 混合精度 + AdamW 为例：</p>
+
+<table>
+  <thead>
+    <tr><th>项目</th><th class="num">每参数字节</th><th>33B 模型</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>BF16 权重（前向用）</td><td class="num">2</td><td>66 GB</td></tr>
+    <tr><td>BF16 梯度</td><td class="num">2</td><td>66 GB</td></tr>
+    <tr><td>FP32 主权重（master weights）</td><td class="num">4</td><td>132 GB</td></tr>
+    <tr><td>AdamW 一阶、二阶矩（FP32）</td><td class="num">8</td><td>264 GB</td></tr>
+    <tr><td><strong>合计（不含激活）</strong></td><td class="num"><strong>16</strong></td><td><strong>528 GB</strong></td></tr>
+  </tbody>
+</table>
+
+<p>由此有三个直接推论。</p>
+
+<ol>
+  <li><strong>优化器状态是最大单项</strong>：264 GB，是 BF16 权重的 4 倍。33B 全量微调必须多卡分片（ZeRO / FSDP），单卡没有可行方案。</li>
+  <li><strong>混合精度不省状态显存</strong>：纯 FP32 训练是 4 + 4 + 8 = 16 B/参数，和上表相同。混合精度省的是计算时间、激活显存和通信带宽，状态显存并没有变少。</li>
+  <li><strong>LoRA 改变的是账本结构</strong>：基座冻结，只有 66 GB 权重，没有梯度和优化器状态；这两项只落在约 150M 参数的适配器上（约 2.4 GB）。可变的只剩激活——序列 2048、batch 1 时约 30 GB，开 gradient checkpointing 约 8 GB，合计 103 GB 或 81 GB。</li>
+</ol>
+
+<p>所谓"混合精度"指的是：前向、反向、梯度归约用 BF16 算，优化器更新用 FP32 做。BF16 尾数 7 位、指数范围与 FP32 相同，不易溢出，通常不需要 loss scaling；FP16 尾数 10 位但范围窄，需要 <code>GradScaler</code>。PyTorch 原生 AMP 的做法略有不同：参数保持 FP32，由 <code>autocast</code> 让部分算子用低精度计算，梯度默认仍是 FP32。</p>
+
+<h2 id="s2">二、FP32 主权重为什么省不掉</h2>
+
+<p>主权重的作用是避免更新被舍入吞掉。低精度格式的相邻可表示数之间有固定间隔（ULP），BF16 只有 8 位有效尾数，相对间隔约 2<sup>-8</sup>。当一步更新量小于半个 ULP，舍入后会回到原值，权重实际没有变化。</p>
+
+<p>AdamW 的单步更新量约为学习率（归一化后 m/√v 的量级接近 1），所以只要学习率小于主力权重的半 ULP，更新就会持续被吞掉。训练不报错，loss 看起来正常，但大量参数已经停止更新。学习率小、训练后期梯度衰减、使用自适应优化器，这三种情况会放大该问题。有研究观察到，BF16 下不带主权重做全参微调，77%–98% 的权重在整个训练过程中从未改变。</p>
+
+<p>两点澄清：</p>
+
+<ul>
+  <li><strong>主权重不是 Adam 或 AdamW 算法的一部分。</strong>两者的区别只在权重衰减是否与梯度更新解耦，算法本身只需要参数、梯度、一阶矩、二阶矩。主权重是训练框架在混合精度实现里加的保护，主流框架默认提供；只有主动切到纯低精度模式时才会失去，而且 Adam 和 AdamW 同时失去。</li>
+  <li><strong>LoRA 基本不受影响。</strong>适配器参数不到总量的 1%，用 FP32 维护只多零点几 GB；PEFT + AdamW 默认就是 FP32 更新适配器。</li>
+</ul>
+
+<p>如果确实不想为 5B 以上模型多付 4 B/参数，有三类替代：</p>
+
+<table>
+  <thead>
+    <tr><th>方案</th><th>机制</th><th>代价</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><strong>随机舍入</strong></td><td>按被截断尾数的大小，以相应概率向上或向下舍入，期望无偏，微小更新可以在统计意义上累积</td><td>改优化器的回写逻辑；单步不可复现</td></tr>
+    <tr><td><strong>Kahan 求和</strong></td><td>用一份低精度补偿缓冲记录被舍掉的余数，下一步加回</td><td>额外缓冲和计算步骤</td></tr>
+    <tr><td><strong>误差补偿优化器</strong></td><td>把量化误差注入优化器动量，形成反馈</td><td>较新，框架支持有限</td></tr>
+  </tbody>
+</table>
+
+<h2 id="s3">三、实证：Wan2.2-5B 的 bf16 静默失效</h2>
+
+<h3>现象与排查</h3>
+
+<p>Wan2.2-TI2V-5B 微调后，生成的视频和 Base 几乎一样。排查分三步：</p>
+
+<ol>
+  <li><strong>排除权重没加载</strong>：825 个 DiT 张量全部加载，missing=0，unexpected=0。</li>
+  <li><strong>排除推理跑错模型</strong>：生成结果与 Base 有像素差异（ph021 的 MAE 为 14.9–31.1，ph001 为 10.0–14.7），确认用的是微调后的 checkpoint。</li>
+  <li><strong>定位根因</strong>：<code>train.py:39</code> 用 <code>torch_dtype=torch.bfloat16</code> 加载，可训练参数是纯 bf16，原生 AdamW 就地更新，没有 FP32 主权重。</li>
+</ol>
+
+<h3>机制</h3>
+
+<p>取真实层 <code>blocks.0.self_attn.q.weight</code>（3072×3072，943 万参数）看权重幅值分布：</p>
+
+<ul>
+  <li><code>|w| ≥ 0.01</code> 的主力权重占 <strong>67.58%</strong>，其中 0.01–0.0156 区间的半 ULP 为 3.05e-5；</li>
+  <li><code>|w| &lt; 0.002</code> 的近零权重占 <strong>6.58%</strong>；</li>
+  <li>学习率 <code>lr=1e-5</code>，低于半 ULP，更新被舍成 0。</li>
+</ul>
+
+<p>结果是 67.58% 的主力权重在 50 步后变化率为 0.00%，只有 6.58% 的近零权重在变。整体画面自然和 Base 没有区别。</p>
+
+<h3>对照数据</h3>
+
+<p>同一层、同一梯度、50 步、<code>lr=1e-5</code>：</p>
+
+<table>
+  <thead>
+    <tr><th>方案</th><th class="num">全量参数变化率</th><th class="num">主力权重变化率</th><th class="num">rel_L2</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>纯 bf16 + AdamW（失效）</td><td class="num">12.42%</td><td class="num bad">0.00%</td><td class="num">0.000959</td></tr>
+    <tr><td>FP32 主权重 + AdamW，回写 bf16</td><td class="num">58.00%</td><td class="num">44.74%</td><td class="num">0.003762</td></tr>
+    <tr><td>随机舍入 bf16 AdamW</td><td class="num">—</td><td class="num">58.05%</td><td class="num">未测</td></tr>
+  </tbody>
+</table>
+
+<div class="callout warn">
+  <span class="label">读数注意</span>
+  <p>12.42% 的全量变化率会让人误判训练正常——它全部来自那 6.58% 的近零权重。反过来，变化率高也不能说明收敛更好：它只统计"有多少参数动过"，不衡量幅度和方向。这组数据证明的是"解冻有效"，"哪种方案收敛更好"要看 rel_L2、loss 曲线和长跑稳定性。</p>
+</div>
+
+<h2 id="s4">四、两种修复怎么选</h2>
+
+<p>修复实现在 <code>scripts/ag_optim.py</code>，两个优化器：</p>
+
+<table>
+  <thead>
+    <tr><th></th><th>FP32MasterAdamW</th><th>StochasticBF16AdamW</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><strong>机制</strong></td><td>维护 FP32 主权重，更新在 FP32 里累积，再回写 bf16</td><td>不存主权重，回写 bf16 时按被截断的尾数随机舍入</td></tr>
+    <tr><td><strong>额外显存</strong></td><td>+18.63 GiB（5B × 4 B）</td><td>约为 0</td></tr>
+    <tr><td><strong>可复现性</strong></td><td>确定</td><td>依赖随机种子</td></tr>
+    <tr><td><strong>适用</strong></td><td>长训、需要可复现时</td><td>显存紧张时</td></tr>
+  </tbody>
+</table>
+
+<p>随机舍入的"参数动过比例"反而更高（58.05% 对 44.74%），原因不难理解：FP32 主权重方案里，累积量要跨过 bf16 的表示间隔才能在回写后体现出来，50 步内不一定每次都能跨过；随机舍入则每一步都有概率进位。这不代表随机舍入更准，只代表它让更多参数至少动过一次。</p>
+
+<p>显存上的差距是实打实的。实测卡型 RTX PRO 6000 Blackwell，97,887 MiB ≈ 95.6 GiB：</p>
+
+<table>
+  <thead>
+    <tr><th>方案</th><th class="num">静态部分</th><th class="num">加激活后</th><th class="num">剩余</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>StochasticBF16AdamW</td><td class="num">49.23 GiB</td><td class="num">63.5–66.7 GiB</td><td class="num">29–32 GiB</td></tr>
+    <tr><td>FP32MasterAdamW</td><td class="num">67.86 GiB</td><td class="num">82.1–85.3 GiB</td><td class="num">10–13 GiB</td></tr>
+  </tbody>
+</table>
+
+<p>FP32 主权重方案放得进单卡，但余量只有 10–13 GiB，VAE 编码的瞬时峰值、CUDA 上下文、分配器碎片或同机其他进程都可能把它推到 OOM。所以当前的选择是：单卡上用随机舍入方案跑修复验证，FP32 主权重方案留作对照，并在多卡或更大显存的机器上用于正式长训。</p>
+
+<h2 id="s5">五、视频 DiT 显存公式闭环</h2>
+
+<p>上一节的 49.23 GiB 是从 <code>nvidia-smi</code> 反推的。这一节用公式把它算一遍。</p>
+
+<h3>5.1 序列长度</h3>
+
+<div class="formula">T_lat = (F − 1) / r_t + 1
+H_lat = H / r_h，W_lat = W / r_w
+S     = (T_lat / p_t) × (H_lat / p_h) × (W_lat / p_w)</div>
+
+<p>代入 Wan2.2 VAE（<code>r_t, r_h, r_w = 4, 16, 16</code>，<code>C_lat = 48</code>）、patch 尺寸 <code>(1, 2, 2)</code>、输入 <code>1280×704×121 帧</code>：潜变量为 <code>31×44×80×48</code>，约 10 MiB；patchify 后 <strong>S = 31 × 22 × 40 = 27,280 个 token</strong>。潜变量离线缓存时，每条 5 秒视频约占 10 MB 磁盘。</p>
+
+<h3>5.2 FlashAttention 是前提</h3>
+
+<p>朴素注意力每层要存 <code>[B, A, S, S]</code> 的注意力矩阵，<code>A=24</code>、bf16 时单层就是 24 × 27,280² × 2 B ≈ 33.3 GiB，30 层约 1,000 GiB。FlashAttention 把矩阵分块留在片上 SRAM，激活里不再有 O(S²) 项。下面的估算都建立在 FlashAttention 已开启的前提下。</p>
+
+<h3>5.3 激活：开与不开 checkpointing</h3>
+
+<div class="formula">M_1-block ≈ B · S · (10d + 2d_ffn) · b</div>
+
+<p>代入 <code>d=3072, d_ffn=14336, S=27280, b=2</code>，单层约 3.02 GiB。</p>
+
+<table>
+  <thead>
+    <tr><th>配置（L=30）</th><th>公式</th><th class="num">结果</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>不开 checkpointing</td><td><code>L × M_1-block</code></td><td class="num bad">90.6 GiB</td></tr>
+    <tr><td>开 checkpointing</td><td><code>L × B·S·d·b + M_1-block</code></td><td class="num">4.68 + 3.02 = 7.70 GiB</td></tr>
+  </tbody>
+</table>
+
+<h3>5.4 VAE 瞬时缓冲</h3>
+
+<div class="formula">M_VAE ≈ k_buf × B × C_0 × F × H × W × b，k_buf ≈ 2~4</div>
+
+<p>不切分时，<code>1280×704×121 帧</code> 的一张特征图就是 96 × 121 × 704 × 1280 × 2 B ≈ 19.5 GiB，乘上 <code>k_buf</code> 会到 40 GiB 以上。按时间窗口或空间瓦片切分后降到 4–7 GiB；改为离线预缓存潜变量后为 0。</p>
+
+<h3>5.5 与实测对账</h3>
+
+<table>
+  <thead>
+    <tr><th>项目</th><th class="num">StochasticBF16AdamW</th><th class="num">FP32MasterAdamW</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>权重（DiT 9.31 + UMT5 10.62 + VAE 1.35）</td><td class="num">21.3 GiB</td><td class="num">21.3 GiB</td></tr>
+    <tr><td>梯度（仅 DiT，bf16）</td><td class="num">9.31 GiB</td><td class="num">9.31 GiB</td></tr>
+    <tr><td>优化器状态</td><td class="num">18.62 GiB</td><td class="num">37.25 GiB</td></tr>
+    <tr><td>DiT 激活（FlashAttention + checkpointing）</td><td class="num">7.70 GiB</td><td class="num">7.70 GiB</td></tr>
+    <tr><td>VAE 瞬时缓冲 + CUDA 上下文 + 缓存池</td><td class="num">6–9 GiB</td><td class="num">6–9 GiB</td></tr>
+    <tr><td><strong>总计</strong></td><td class="num"><strong>63.5–66.7 GiB</strong></td><td class="num"><strong>82.1–85.3 GiB</strong></td></tr>
+  </tbody>
+</table>
+
+<p>实测为 64,974–68,315 MiB，与计算一致。空载（只加载管线）实测 23,827 MiB ≈ 23.27 GiB，等于权重 21.3 GiB 加 CUDA 上下文约 2 GiB，也一致。</p>
+
+<h3>5.6 分辨率与帧数的影响</h3>
+
+<p>在 FlashAttention + checkpointing + 离线缓存潜变量的配置下，权重、梯度、优化器状态与分辨率、帧数无关；DiT 激活与 S 成正比；每步耗时里注意力计算是 O(S²)，其余是 O(S)。从 480p（832×480，49 帧）升到 720p（1280×704，121 帧）：</p>
+
+<div class="formula">S：5,070 → 27,280（5.38 倍）
+DiT 激活：1.43 GiB → 7.70 GiB（+6.3 GiB）
+实测总显存：60.4 GiB → 66.7 GiB
+实测每步耗时：2.25 s → 14.0 s（6.2 倍）</div>
+
+<p>序列长了 5.38 倍，总显存只多了约 6 GiB，因为静态部分占了约四分之三。耗时涨 6.2 倍，接近线性，说明在这个序列长度上 O(S²) 项还不是主导。</p>
+
+<h2 id="s6">六、优化手段按账本归类</h2>
+
+<p>所有显存优化手段作用的都是四本账之一，或者把账切到多卡。按作用对象归类如下：</p>
+
+<table>
+  <thead>
+    <tr><th>作用对象</th><th>手段</th><th>省多少</th><th>代价</th></tr>
+  </thead>
+  <tbody>
+    <tr><td rowspan="3">权重、梯度、激活的字节数</td><td>BF16/FP16 混合精度</td><td>相对 FP32 减半</td><td>需要主权重或随机舍入</td></tr>
+    <tr><td>FP8 训练</td><td>相对 BF16 再减半</td><td>数值稳定性和工具链要求高</td></tr>
+    <tr><td>QLoRA（4-bit 基座）</td><td>基座 2 B → 0.5 B/参数，33B 约 17 GB</td><td>反量化开销，训练变慢</td></tr>
+    <tr><td rowspan="4">优化器状态</td><td>8-bit 优化器</td><td>8 B → 2 B/参数</td><td>精度损失，框架支持不一</td></tr>
+    <tr><td>Adafactor / Muon</td><td>二阶矩按行列分解 / 2D 参数只存一个动量</td><td>收敛性需自行验证；非 2D 参数仍需 AdamW</td></tr>
+    <tr><td>不存主权重（随机舍入）</td><td>4 B/参数，5B 模型 18.63 GiB</td><td>单步有噪声</td></tr>
+    <tr><td>CPU offload</td><td>优化器状态大部分移到内存</td><td>PCIe 带宽限制，速度明显下降</td></tr>
+    <tr><td rowspan="3">激活</td><td>Gradient Checkpointing</td><td>本文案例 90.6 → 7.70 GiB</td><td>多一次前向</td></tr>
+    <tr><td>FlashAttention</td><td>去掉 O(S²) 注意力矩阵</td><td>需要算子支持</td></tr>
+    <tr><td>序列并行</td><td>序列维切到多卡</td><td>需改造注意力和 LayerNorm</td></tr>
+    <tr><td>VAE 瞬时缓冲</td><td>离线缓存潜变量 / 切分编码</td><td>40+ GiB → 0 / 4–7 GiB</td><td>预处理存储 / 边界效应</td></tr>
+    <tr><td>可训练参数量</td><td>LoRA</td><td>梯度与优化器状态只落在适配器上</td><td>表达能力受限</td></tr>
+    <tr><td rowspan="2">多卡切分</td><td>ZeRO-1/2/3、FSDP</td><td>依次切优化器状态、梯度、权重</td><td>通信开销随切分范围增大</td></tr>
+    <tr><td>张量并行、流水线并行</td><td>按层内矩阵 / 按层切分</td><td>通信频繁 / 流水气泡</td></tr>
+  </tbody>
+</table>
+
+<p>选择顺序：先确定瓶颈在哪本账。全参训练优化器状态最大，先考虑分片；LoRA 和视频 DiT 的瓶颈在激活和 VAE 缓冲，先开 FlashAttention、checkpointing 和离线缓存；量化基座与 CPU offload 放在最后，它们直接拖慢训练。作为量级参考，33B 全量 AdamW 约 528 GB（不含激活），8 卡 ZeRO-3 分片后每卡约 66 GB，8×80 GB 可行。</p>
+
+<h2 id="s7">七、结论与未验证项</h2>
+
+<ol>
+  <li>状态显存只由参数量和精度决定。BF16 混合精度加 FP32 主权重是 16 B/参数，混合精度本身不省这部分。</li>
+  <li>纯 bf16 就地更新会让小于半 ULP 的更新被舍掉。学习率 1e-5 对上 bf16 权重就会触发，而且不报错。</li>
+  <li>视频 DiT 的显存大头是静态部分，分辨率和帧数只线性影响激活。单卡能否跑，首先取决于优化器状态的方案。</li>
+</ol>
+
+<p>以下几项文中数据还不能回答，需要补测：</p>
+
+<ul>
+  <li>随机舍入方案的 rel_L2 尚未测，也没有 200 步以上的 loss 曲线和生成质量对比。"解冻"不等于"收敛更好"。</li>
+  <li>评测只在 720p×121 帧、单卡上做过；多卡 FSDP 下两种方案的显存和速度未验证。</li>
+  <li>训练日志建议按阶段打印 <code>[Weights] / [Grad] / [Optimizer] / [Forward Peak] / [VAE Buffer]</code>，换配置时可以直接对账。</li>
+</ul>
+
+<p><em>实测数据来自 RTX PRO 6000 Blackwell（95.6 GiB）上的训练记录。</em></p>
+
+</div>
+</body>
+</html>

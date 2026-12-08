@@ -148,6 +148,17 @@
 <h2>Posts</h2>
 <ul class="post-list">
   <li class="post-item">
+    <div class="meta">2026-12-08 · 论文精读 · 约 20 分钟</div>
+    <h3><a href="/posts/2026-12-08-dino-cross-entropy-and-gradient-flow.html">DINO 自监督学习深度解析：从交叉熵到梯度流动</a></h3>
+    <p>逐层拆解 DINO v1：师生两个网络和多个视图怎么配对，教师的中心化与锐化在做什么，交叉熵配合 softmax 的梯度为什么是"预测减目标"、因而随置信度自适应，为什么必须用 H(P_t, P_s) 而不能反过来，以及 logits 的变化如何由参数更新推出来。</p>
+    <div class="tags">
+      <span class="tag">DINO</span>
+      <span class="tag">自监督学习</span>
+      <span class="tag">交叉熵</span>
+      <span class="tag">梯度推导</span>
+    </div>
+  </li>
+  <li class="post-item">
     <div class="meta">2026-12-02 · 基础笔记 · 约 20 分钟</div>
     <h3><a href="/posts/2026-12-02-nine-loss-functions-formula-pytorch.html">九种常用损失函数：直觉、公式与 PyTorch 实现</a></h3>
     <p>MSE、MAE、Huber、交叉熵、Focal Loss、InfoNCE、CLIP、下一个 Token 预测、SFT 的损失掩码。每个讲三件事：它为什么是这个形式（多数来自某种误差分布下的最大似然）、公式和梯度、官方 API 与手写实现两种写法，并注明两者不等价的地方（smooth_l1_loss 与 huber_loss）。</p>

@@ -1,0 +1,484 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="逐层拆解 DINO v1 的核心机制：交叉熵损失怎么构造、梯度为什么是 P_s − P_t 且自适应、交叉熵为什么不对称、教师软标签和监督学习硬标签的区别，以及 logits 的变化如何由参数更新驱动。">
+<title>DINO 自监督学习深度解析：从交叉熵到梯度流动</title>
+<script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+<style>
+  :root {
+    --text: #1f2328;
+    --muted: #59636e;
+    --bg: #ffffff;
+    --surface: #f6f8fa;
+    --border: #d1d9e0;
+    --accent: #0969da;
+    --accent-soft: #ddf4ff;
+    --warn: #9a6700;
+    --warn-bg: #fff8c5;
+    --ok: #1a7f37;
+    --ok-bg: #dafbe1;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+                 "Hiragino Sans GB", "Microsoft YaHei", "Source Han Sans SC",
+                 "Noto Sans CJK SC", sans-serif;
+    font-size: 17px;
+    line-height: 1.85;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 780px; margin: 0 auto; padding: 56px 24px 120px; }
+  header.post-header {
+    margin-bottom: 40px;
+    padding-bottom: 28px;
+    border-bottom: 1px solid var(--border);
+  }
+  header.post-header .kicker {
+    font-size: 13px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--accent);
+    font-weight: 600;
+    margin-bottom: 12px;
+  }
+  header.post-header .kicker a { color: inherit; }
+  header.post-header .kicker a:hover { text-decoration: none; opacity: 0.75; }
+  h1 { font-size: 34px; line-height: 1.3; margin: 0 0 18px; letter-spacing: -0.01em; }
+  .lede { font-size: 18px; color: var(--muted); line-height: 1.8; margin: 0; }
+  h2 { font-size: 25px; line-height: 1.4; margin: 56px 0 18px; padding-top: 12px; letter-spacing: -0.01em; }
+  h3 { font-size: 19px; line-height: 1.5; margin: 34px 0 12px; color: #2b3138; }
+  p { margin: 0 0 18px; }
+  strong { font-weight: 700; }
+  em { font-style: normal; color: var(--muted); }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol { margin: 0 0 20px; padding-left: 26px; }
+  li { margin-bottom: 9px; }
+  li > ul, li > ol { margin-top: 9px; margin-bottom: 4px; }
+  code {
+    font-family: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+    font-size: 0.88em;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    padding: 1px 5px;
+  }
+  .formula {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 8px 18px;
+    margin: 18px 0;
+    overflow-x: auto;
+  }
+  table { width: 100%; border-collapse: collapse; margin: 26px 0; font-size: 15px; line-height: 1.6; }
+  thead th {
+    background: var(--surface);
+    text-align: left;
+    font-weight: 700;
+    color: #2b3138;
+    border-bottom: 2px solid var(--border);
+    padding: 11px 13px;
+  }
+  tbody td { border-bottom: 1px solid var(--border); padding: 10px 13px; vertical-align: top; }
+  tbody tr:nth-child(even) { background: #fbfcfd; }
+  tbody tr:hover { background: var(--accent-soft); }
+  .callout {
+    margin: 24px 0;
+    padding: 16px 20px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+  }
+  .callout.warn { background: var(--warn-bg); border-color: #eac54f; }
+  .callout .label {
+    display: block;
+    font-size: 12.5px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--warn);
+    margin-bottom: 8px;
+  }
+  .callout p:last-child { margin-bottom: 0; }
+  .toc {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 20px 24px;
+    margin: 36px 0 8px;
+    font-size: 15.5px;
+  }
+  .toc .toc-title {
+    font-size: 12.5px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 10px;
+  }
+  .toc ol { margin: 0; padding-left: 22px; }
+  .toc li { margin-bottom: 5px; }
+  @media (max-width: 640px) {
+    .wrap { padding: 36px 18px 80px; }
+    h1 { font-size: 27px; }
+    h2 { font-size: 22px; }
+    body { font-size: 16px; }
+    table { font-size: 13.5px; display: block; overflow-x: auto; white-space: nowrap; }
+    thead th, tbody td { white-space: normal; }
+    .formula { font-size: 14px; padding: 10px 12px; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="post-header">
+  <div class="kicker"><a href="/">← shizuku-desir7e 的博客</a></div>
+  <h1>DINO 自监督学习深度解析：从交叉熵到梯度流动</h1>
+  <p class="lede">
+    DINO（DIstillation with NO labels）用自蒸馏让一个学生网络模仿教师网络的输出分布，在没有标签的情况下学到视觉特征。本文逐层拆解 DINO v1 的核心机制：交叉熵损失的设计、梯度流动的含义，以及这些设计背后的数学直觉。
+  </p>
+</header>
+
+<nav class="toc">
+  <div class="toc-title">目录</div>
+  <ol>
+    <li><a href="#s1">DINO v1 的交叉熵损失：一步一步拆解</a></li>
+    <li><a href="#s2">交叉熵的梯度推导与自适应机制</a></li>
+    <li><a href="#s3">交叉熵的不对称性：为什么选 H(P_t, P_s)</a></li>
+    <li><a href="#s4">教师分布作为"真值"</a></li>
+    <li><a href="#s5">梯度与参数的关系：logits 是如何被"推高"的</a></li>
+    <li><a href="#s6">交叉熵不是距离度量：信息论视角</a></li>
+    <li><a href="#s7">总结</a></li>
+  </ol>
+</nav>
+
+<h2 id="s1">一、DINO v1 的交叉熵损失：一步一步拆解</h2>
+
+<h3>1.1 师生架构概览</h3>
+<p>DINO 使用两个相同架构的网络（通常为 ViT）：</p>
+<ul>
+  <li><strong>教师网络</strong>：参数通过 EMA 从学生网络复制，不参与梯度更新（stop-gradient）。</li>
+  <li><strong>学生网络</strong>：正常接收梯度，学习模仿教师的输出。</li>
+</ul>
+<p>输入图像被增强为多个视图：</p>
+<ul>
+  <li>2 个全局视图（224×224）：同时送入教师和学生。</li>
+  <li>6~8 个局部视图（96×96）：仅送入学生。</li>
+</ul>
+<p>教师只接收全局视图，学生接收所有视图。</p>
+
+<h3>1.2 构造教师分布 P_t</h3>
+<p>教师网络输出 logits \(g_t(x) \in \mathbb{R}^K\)（\(K\) 通常为 65536）。要得到最终的软分布，需要两步预处理。</p>
+
+<p><strong>1. 中心化（Centering）</strong>：减去一个滑动平均的中心向量 \(c\)：</p>
+<div class="formula">
+\[
+\tilde{g}_t(x) = g_t(x) - c
+\]
+</div>
+<p>其中 \(c\) 是训练过程中对教师 logits 做滑动平均得到的统计量，更新动量 \(m\) 在官方实现里取 \(0.9\)。目的是防止所有样本的输出坍缩到同一个维度。</p>
+
+<p><strong>2. 锐化（Sharpening）与 Softmax</strong>：用极低的温度 \(\tau_t\)（如 0.04）缩放后做 softmax：</p>
+<div class="formula">
+\[
+P_t^{(i)}(x) = \frac{\exp(\tilde{g}_t^{(i)}(x)/\tau_t)}{\sum_{j=1}^{K} \exp(\tilde{g}_t^{(j)}(x)/\tau_t)}
+\]
+</div>
+<p>目的是得到一个非常尖锐、近似 one-hot 的分布，提供高对比度的学习信号。</p>
+
+<h3>1.3 构造学生分布 P_s</h3>
+<p>学生网络输出 logits \(g_s(x')\)，只做温度缩放，不做中心化，温度 \(\tau_s\) 较大（如 0.1）：</p>
+<div class="formula">
+\[
+P_s^{(i)}(x') = \frac{\exp(g_s^{(i)}(x')/\tau_s)}{\sum_{j=1}^{K} \exp(g_s^{(j)}(x')/\tau_s)}
+\]
+</div>
+
+<div class="callout">
+  <span class="label">勘误</span>
+  <p>中心向量 \(c\) 是不回传梯度、也不可学习的 EMA 统计量，不是可学习参数。DINO v1 只对教师输出做中心化和锐化，学生输出只做温度缩放；论文没有单独解释为什么不中心化学生，它给出的理由是：中心化防止单一维度占主导，但会把输出推向均匀分布；锐化的作用相反。两者同时作用在教师输出上，效果相互平衡，在带有动量教师时足以避免坍缩。</p>
+</div>
+
+<h3>1.4 计算交叉熵</h3>
+<p>对于一对视图 \((x, x')\)（教师视图 \(x\)，学生视图 \(x'\)），交叉熵定义为：</p>
+<div class="formula">
+\[
+H\big(P_t(x),\, P_s(x')\big) = -\sum_{i=1}^{K} P_t^{(i)}(x) \cdot \log P_s^{(i)}(x')
+\]
+</div>
+<p>这里是软交叉熵：教师分布充当软标签，不是 one-hot。</p>
+
+<h3>1.5 配对规则与总损失</h3>
+<p>DINO 的总损失是所有有效配对的交叉熵的平均值：</p>
+<div class="formula">
+\[
+\mathcal{L} = \frac{1}{N} \sum_{x \in \text{教师视图}} \sum_{\substack{x' \in \text{所有学生视图} \\ x' \neq x}} H\big(P_t(x),\, P_s(x')\big)
+\]
+</div>
+<ul>
+  <li>教师视图：2 个全局视图。</li>
+  <li>学生视图：2 个全局 + 8 个局部（共 10 个）。</li>
+  <li>配对总数 \(N = 2 \times (10-1) = 18\)（跳过同源配对，即学生 global 1 不与教师 global 1 配对）。</li>
+</ul>
+<p>梯度只来自学生分布 \(P_s\)；教师分布 \(P_t\) 被 detach，视为常数。</p>
+
+<h2 id="s2">二、交叉熵的梯度推导与自适应机制</h2>
+<p>本节先推导交叉熵配合 softmax 输出时的梯度形式，再看它的自适应特性，最后与 DINO 的梯度对比。</p>
+
+<h3>2.1 数学推导</h3>
+<p>假设模型最后一层输出 logits \(u \in \mathbb{R}^K\)，通过 softmax 得到概率分布：</p>
+<div class="formula">
+\[
+P_s^{(i)} = \frac{e^{u^{(i)}}}{\sum_j e^{u^{(j)}}}
+\]
+</div>
+<p>交叉熵损失（硬标签 \(y\) 是 one-hot 向量，第 \(c\) 维为 1，其余为 0）：</p>
+<div class="formula">
+\[
+\mathcal{L} = -\log P_s^{(c)} = -\log\left(\frac{e^{u^{(c)}}}{\sum_j e^{u^{(j)}}}\right)
+\]
+</div>
+<p>对 \(u^{(i)}\) 求偏导：</p>
+<ul>
+  <li>当 \(i = c\) 时：
+    <div class="formula">
+    \[
+    \frac{\partial \mathcal{L}}{\partial u^{(c)}} = -1 + P_s^{(c)} = P_s^{(c)} - 1
+    \]
+    </div>
+  </li>
+  <li>当 \(i \neq c\) 时：
+    <div class="formula">
+    \[
+    \frac{\partial \mathcal{L}}{\partial u^{(i)}} = P_s^{(i)} - 0 = P_s^{(i)}
+    \]
+    </div>
+  </li>
+</ul>
+<p>统一写成向量形式：</p>
+<div class="formula">
+\[
+\nabla_u \mathcal{L} = P_s - y
+\]
+</div>
+<p>其中 \(y\) 是 one-hot 向量（正确类位置为 1，其余为 0）。</p>
+
+<h3>2.2 直观解读</h3>
+
+<p><strong>正确类（i=c）的梯度</strong>：\(P_s^{(c)} - 1\)</p>
+<ul>
+  <li>由于 \(0 \le P_s^{(c)} \le 1\)，梯度值为负数（\(P_s^{(c)}=1\) 时为零）。</li>
+  <li>梯度下降时，参数更新为：
+    <div class="formula">
+    \[
+    u^{(c)} \leftarrow u^{(c)} - \eta\,(P_s^{(c)} - 1) = u^{(c)} + \eta\,(1 - P_s^{(c)})
+    \]
+    </div>
+  </li>
+  <li>含义：把正确类的 logit 推高。推高的幅度取决于 \(1 - P_s^{(c)}\)，即模型当前对正确类的置信度越低，推高的力度越大。这就是自适应学习速率的体现。</li>
+</ul>
+
+<p><strong>错误类（i≠c）的梯度</strong>：\(P_s^{(i)} - 0 = P_s^{(i)}\)</p>
+<ul>
+  <li>梯度值为正数（\(P_s^{(i)}=0\) 时为零）。</li>
+  <li>参数更新为：
+    <div class="formula">
+    \[
+    u^{(i)} \leftarrow u^{(i)} - \eta\, P_s^{(i)}
+    \]
+    </div>
+  </li>
+  <li>含义：把错误类的 logit 压低。压低的幅度等于模型当前分配给该类别的概率 \(P_s^{(i)}\)，模型越"误以为"这个类是正确答案，就压得越狠。</li>
+</ul>
+
+<p><strong>整体效果</strong></p>
+<ul>
+  <li>所有梯度的和为零：
+    <div class="formula">
+    \[
+    \sum_i (P_s^{(i)} - y^{(i)}) = 1 - 1 = 0
+    \]
+    </div>
+    所以一步更新后，logits 只是被重新分配高度，总和（一阶近似下）不变。</li>
+  <li>最终结果是：正确类的 logit 上升，所有错误类的 logit 下降，softmax 输出逐渐向 one-hot 收敛。</li>
+</ul>
+
+<h3>2.3 与 DINO 梯度的对比</h3>
+<p>DINO 的梯度形式为：</p>
+<div class="formula">
+\[
+\nabla_u \mathcal{L}_{\text{DINO}} = \frac{1}{\tau_s} (P_s - P_t)
+\]
+</div>
+<p>其中 \(P_t\) 是教师网络的软分布（非 one-hot）。对比如下：</p>
+
+<table>
+  <thead>
+    <tr><th>项目</th><th>监督学习</th><th>DINO</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>目标分布</td><td>one-hot \(y\)</td><td>软分布 \(P_t\)</td></tr>
+    <tr><td>梯度形式</td><td>\(P_s - y\)</td><td>\(P_s - P_t\)</td></tr>
+    <tr><td>正确类</td><td>梯度为负（推高）</td><td>若 \(P_s^{(i)} &lt; P_t^{(i)}\)，则梯度为负（推高）</td></tr>
+    <tr><td>错误类</td><td>梯度为正（压低）</td><td>若 \(P_s^{(i)} &gt; P_t^{(i)}\)，则梯度为正（压低）</td></tr>
+    <tr><td>驱动逻辑</td><td>将所有概率质量压到一个维度</td><td>将 \(P_s\) 的形状塑造成 \(P_t\) 的形状</td></tr>
+  </tbody>
+</table>
+
+<p>关键差异：</p>
+<ul>
+  <li>监督学习的目标是绝对的：只有一个维度应占满概率。</li>
+  <li>DINO 的目标是相对的：学生分布应与教师分布的形状一致，允许在多个维度上保留非零概率，反映类间相似度。</li>
+</ul>
+
+<h3>2.4 数值例子</h3>
+<p>假设 \(K=3\)，正确类为第 2 类（\(y=[0,1,0]\)），当前学生输出 \(P_s=[0.2, 0.7, 0.1]\)。</p>
+<ul>
+  <li>梯度：\(\nabla_u = [0.2,\ 0.7-1,\ 0.1] = [0.2, -0.3, 0.1]\)</li>
+  <li>更新后（\(\eta=0.1\)）：
+    <div class="formula">
+    \[
+    u \leftarrow u - 0.1 \cdot [0.2, -0.3, 0.1] = u - [0.02, -0.03, 0.01]
+    \]
+    </div>
+  </li>
+  <li>即：第 1 类 logit 降低 0.02，第 2 类 logit 升高 0.03，第 3 类 logit 降低 0.01。</li>
+  <li>新的 softmax 输出会更接近 [0, 1, 0]。</li>
+</ul>
+<p>这个例子直观展示了"奖励正确、惩罚错误"的机制，且奖惩力度与当前置信度成正比。</p>
+
+<h2 id="s3">三、交叉熵的不对称性：为什么选 H(P_t, P_s) 而非 H(P_s, P_t)</h2>
+
+<h3>3.1 不对称的数学本质</h3>
+<p>交叉熵天然不对称：</p>
+<div class="formula">
+\[
+H(p,q) \neq H(q,p)
+\]
+</div>
+<p>它衡量的是用分布 \(q\) 编码分布 \(p\) 所需的总码长。当 \(p\) 固定、优化 \(q\) 时，梯度为：</p>
+<div class="formula">
+\[
+\frac{\partial H(p,q)}{\partial u} = q - p \quad (\text{对 logits 的梯度})
+\]
+</div>
+
+<h3>3.2 如果反过来用 H(P_s, P_t)</h3>
+<p>此时被编码的变成学生分布：</p>
+<div class="formula">
+\[
+H(P_s, P_t) = -\sum_{i=1}^{K} P_s^{(i)} \log P_t^{(i)}
+\]
+</div>
+<p>这个量对学生分布是线性的，在概率单纯形上的最小值是一个顶点：把全部概率放在教师概率最大的那一维上。也就是说，教师的软标签信息会全部丢失，学生只需要学到一个由 \(\arg\max_i P_t^{(i)}\) 决定的硬标签。另外，教师分布中接近 0 的维度会使 \(-\log P_t^{(i)}\) 趋于无穷大，这些维度会主导梯度，破坏训练稳定性。</p>
+
+<h3>3.3 DINO 的选择：教师是"真值"</h3>
+<p>DINO 把教师分布 \(P_t\) 当作软化的 ground truth，让学生去拟合。这类似于监督学习中的 one-hot 标签，只不过标签是软化的、动态演化的。不对称性保证了单向蒸馏：教师始终是目标，学生始终是追随者。</p>
+
+<h2 id="s4">四、教师分布作为"真值"：更深层的含义</h2>
+
+<h3>4.1 与传统监督学习的对比</h3>
+
+<table>
+  <thead>
+    <tr><th>方面</th><th>监督学习（硬标签）</th><th>DINO（软标签）</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>真值形式</td><td>one-hot</td><td>软分布（sharpened + centered）</td></tr>
+    <tr><td>真值来源</td><td>人工标注</td><td>教师网络输出（EMA 集成）</td></tr>
+    <tr><td>真值是否变化</td><td>固定</td><td>动态演化（缓慢）</td></tr>
+    <tr><td>信息含量</td><td>仅类别归属</td><td>类间相似度、不确定性、结构关系</td></tr>
+    <tr><td>梯度牵引</td><td>只牵引正确类向上</td><td>按 \(P_t\) 比例牵引所有维度</td></tr>
+    <tr><td>学习目标</td><td>决策边界</td><td>特征流形结构</td></tr>
+  </tbody>
+</table>
+
+<h3>4.2 软标签带来的好处</h3>
+<ol>
+  <li><strong>传递类间关系</strong>：如果两张相似的图片在教师眼中输出相近的分布，学生也会学到这种相似性。</li>
+  <li><strong>自适应难度</strong>：训练初期教师分布较平滑（因为教师还不强），学生容易跟上；后期教师分布变尖锐，学生面临更精细的区分任务，形成天然的课程学习。</li>
+  <li><strong>正则化</strong>：软标签的熵更高，防止模型过度自信，减少过拟合。</li>
+  <li><strong>无需负样本</strong>：教师分布隐含地告诉学生"不要把概率浪费在不相关的维度上"。</li>
+</ol>
+
+<h3>4.3 梯度形式：自适应学习速率</h3>
+<p>对于正确类 \(c\)，梯度为 \(P_s^{(c)} - 1\)，更新量为 \(\eta\,(1-P_s^{(c)})\)：</p>
+<ul>
+  <li>当 \(P_s^{(c)}\) 很小时，大步推高；</li>
+  <li>当 \(P_s^{(c)}\) 接近 1 时，小步微调。</li>
+</ul>
+<p>这种自适应幅度是 softmax + 交叉熵的固有属性，无需额外设计学习率调度。</p>
+
+<h2 id="s5">五、梯度与参数的关系：logits 是如何被"推高"的</h2>
+
+<h3>5.1 logits 不是参数，是计算结果</h3>
+<p>神经网络的可学习参数是权重 \(W\) 和偏置 \(b\)。logits \(u\) 是由参数计算得到的中间变量：</p>
+<div class="formula">
+\[
+u = W h + b
+\]
+</div>
+<p>其中 \(h\) 是输入特征。</p>
+<p>当我们说"推高正确类的 logit"时，实际发生的是：</p>
+<ol>
+  <li>计算损失对 logits 的梯度 \(\partial \mathcal{L}/\partial u = P_s - y\)。</li>
+  <li>通过链式法则，梯度传到 \(W\) 和 \(b\)：
+    <div class="formula">
+    \[
+    \frac{\partial \mathcal{L}}{\partial W_{ij}} = (P_s^{(i)} - y^{(i)}) \cdot h_j
+    \]
+    </div>
+  </li>
+  <li>更新参数：\(W \leftarrow W - \eta \cdot \partial \mathcal{L}/\partial W\)。</li>
+  <li>下一次前向时，新的参数自然产生更高的 \(u^{(c)}\)。</li>
+</ol>
+
+<h3>5.2 参数与 logits 的"协同"机制</h3>
+<p>更新后，logit 的变化约为：</p>
+<div class="formula">
+\[
+u_{\text{new}}^{i} \approx u^{(i)} - \eta \, \lVert h \rVert^2 \, (P_s^{(i)} - y^{(i)})
+\]
+</div>
+<ul>
+  <li>对于正确类：\(P_s^{(c)} - 1 &lt; 0\)，所以 \(u^{(c)}\) 增大。</li>
+  <li>对于错误类：\(P_s^{(i)} &gt; 0\)，所以 \(u^{(i)}\) 减小。</li>
+</ul>
+<p>参数更新和 logit 变化的符号由同一个因子 \((P_s^{(i)} - y^{(i)})\) 决定，所以它们总是"协同"的。个别参数可能因为输入特征 \(h_j\) 为负而反向更新，但整体净效果保证 logit 朝损失降低的方向移动。</p>
+
+<h2 id="s6">六、交叉熵不是距离度量：信息论视角</h2>
+
+<h3>6.1 交叉熵与 KL 散度</h3>
+<ul>
+  <li><strong>交叉熵</strong> \(H(p,q) = -\sum p_i \log q_i\)：用 \(q\) 的码本编码 \(p\) 的数据所需的总码长。</li>
+  <li><strong>KL 散度</strong> \(D_{\text{KL}}(p \, \Vert \, q) = H(p,q) - H(p)\)：由于使用次优码本而产生的额外信息量。</li>
+</ul>
+<p>交叉熵不是额外信息量，而是总码长。但由于 \(H(p)\) 对 \(q\) 是常数，最小化交叉熵等价于最小化 KL 散度，梯度完全相同。</p>
+
+<h3>6.2 对 DINO 设计的启示</h3>
+<ul>
+  <li><strong>为什么教师要做 sharpening？</strong>让 \(P_t\) 接近 one-hot，使少数维度的 \(p_i\) 极大，从而在训练早期对这些维度形成强牵引，快速建立聚类结构。</li>
+  <li><strong>为什么教师要做 centering？</strong>如果所有样本的 \(P_t\) 都集中在同一个维度，那么这个维度的 \(q_i\) 很快追上、梯度归零，其余维度永远得不到牵引。中心化让不同样本集中在不同维度，使梯度在全空间铺开。</li>
+</ul>
+<p>一句话：交叉熵的梯度由教师与学生的失配驱动（\(\partial H/\partial u = q - p\)），DINO 的 centering + sharpening 就是在设计这个失配的分布形态。</p>
+
+<h2 id="s7">七、总结：DINO 设计的关键洞察</h2>
+<ol>
+  <li><strong>自蒸馏框架</strong>：教师生成软标签，学生拟合，教师通过 EMA 缓慢演化。</li>
+  <li><strong>不对称交叉熵</strong>：\(H(P_t, P_s)\) 确保单向蒸馏，梯度自适应。</li>
+  <li><strong>中心化 + 锐化</strong>：防止坍缩，构造高质量的软真值。</li>
+  <li><strong>多视图策略</strong>：学生接收局部视图，迫使模型从局部拼凑全局理解。</li>
+  <li><strong>梯度流动</strong>：损失对 logits 的梯度为 \(P_s - P_t\)，通过链式法则驱动所有参数更新。</li>
+</ol>
+<p>DINO 的成功不在于发明了全新的损失函数，而在于组合了已有的组件，让它们协同工作，从无标签数据中涌现出视觉表征。理解这些细节，有助于复现和改进 DINO，也为设计新的自监督方法提供基础。</p>
+
+</div>
+</body>
+</html>

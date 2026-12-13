@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="把 LLM 量化推理的精度拆成三个独立的概念：数据存储精度、算子计算精度、算子间数据传递精度。结合 llama.cpp 的 FP16 累加溢出、vLLM 张量并行的 BF16 部分和舍入、SmoothQuant 的反量化与再量化、非线性算子的 FP32 计算，以及训推逐位一致的加法顺序问题。">
+<title>LLM 量化推理的底层逻辑：从存储、计算到数据流边界</title>
+<style>
+  :root {
+    --text: #1f2328;
+    --muted: #59636e;
+    --bg: #ffffff;
+    --surface: #f6f8fa;
+    --border: #d1d9e0;
+    --accent: #0969da;
+    --accent-soft: #ddf4ff;
+    --code-bg: #1f2328;
+    --code-text: #e6edf3;
+    --warn: #9a6700;
+    --warn-bg: #fff8c5;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+                 "Hiragino Sans GB", "Microsoft YaHei", "Source Han Sans SC",
+                 "Noto Sans CJK SC", sans-serif;
+    font-size: 17px;
+    line-height: 1.85;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 780px; margin: 0 auto; padding: 56px 24px 120px; }
+  header.post-header {
+    margin-bottom: 40px;
+    padding-bottom: 28px;
+    border-bottom: 1px solid var(--border);
+  }
+  header.post-header .kicker {
+    font-size: 13px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--accent);
+    font-weight: 600;
+    margin-bottom: 12px;
+  }
+  header.post-header .kicker a { color: inherit; }
+  header.post-header .kicker a:hover { text-decoration: none; opacity: 0.75; }
+  h1 { font-size: 34px; line-height: 1.3; margin: 0 0 18px; letter-spacing: -0.01em; }
+  .lede { font-size: 18px; color: var(--muted); line-height: 1.8; margin: 0; }
+  h2 { font-size: 25px; line-height: 1.4; margin: 56px 0 18px; padding-top: 12px; letter-spacing: -0.01em; }
+  h3 { font-size: 19px; line-height: 1.5; margin: 34px 0 12px; color: #2b3138; }
+  p { margin: 0 0 18px; }
+  strong { font-weight: 700; }
+  em { font-style: normal; color: var(--muted); }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  blockquote {
+    margin: 24px 0;
+    padding: 14px 20px;
+    background: var(--surface);
+    border-left: 4px solid var(--accent);
+    border-radius: 0 8px 8px 0;
+    color: #2b3138;
+  }
+  blockquote p:last-child { margin-bottom: 0; }
+  ul, ol { margin: 0 0 20px; padding-left: 26px; }
+  li { margin-bottom: 9px; }
+  li > ul, li > ol { margin-top: 9px; margin-bottom: 4px; }
+  code {
+    font-family: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+    font-size: 0.88em;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    padding: 1px 5px;
+  }
+  .formula {
+    font-family: "SFMono-Regular", Consolas, monospace;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 18px;
+    margin: 20px 0;
+    text-align: center;
+    font-size: 15px;
+    overflow-x: auto;
+  }
+  table { width: 100%; border-collapse: collapse; margin: 26px 0; font-size: 15px; line-height: 1.6; }
+  thead th {
+    background: var(--surface);
+    text-align: left;
+    font-weight: 700;
+    color: #2b3138;
+    border-bottom: 2px solid var(--border);
+    padding: 11px 13px;
+  }
+  tbody td { border-bottom: 1px solid var(--border); padding: 10px 13px; vertical-align: top; }
+  tbody th { text-align: left; font-weight: 700; padding: 10px 13px; vertical-align: top; border-bottom: 1px solid var(--border); }
+  tbody tr:nth-child(even) { background: #fbfcfd; }
+  tbody tr:hover { background: var(--accent-soft); }
+  table code { white-space: nowrap; }
+  .refs { font-size: 15px; color: var(--muted); }
+  .refs p { margin-bottom: 12px; }
+  .toc {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 20px 24px;
+    margin: 36px 0 8px;
+    font-size: 15.5px;
+  }
+  .toc .toc-title {
+    font-size: 12.5px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 10px;
+  }
+  .toc ol { margin: 0; padding-left: 22px; }
+  .toc li { margin-bottom: 5px; }
+  @media (max-width: 640px) {
+    .wrap { padding: 36px 18px 80px; }
+    h1 { font-size: 27px; }
+    h2 { font-size: 22px; }
+    body { font-size: 16px; }
+    table { font-size: 13.5px; display: block; overflow-x: auto; white-space: nowrap; }
+    thead th, tbody td, tbody th { white-space: normal; }
+    .formula { font-size: 13px; padding: 12px; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="post-header">
+  <div class="kicker"><a href="/">← shizuku-desir7e 的博客</a></div>
+  <h1>LLM 量化推理的底层逻辑：从存储、计算到数据流边界</h1>
+  <p class="lede">
+    配置了低精度，模型却常常崩在别处。原因是"精度"其实是三件独立的事：数据存储精度、算子计算精度、算子间的数据传递精度。本文把三者拆开，分别看它们各自决定什么、典型问题出在哪、怎么修。
+  </p>
+</header>
+
+<nav class="toc">
+  <div class="toc-title">目录</div>
+  <ol>
+    <li><a href="#s1">拆解三大精度概念</a></li>
+    <li><a href="#s2">反量化与再量化：INT32 累加之后的分叉</a></li>
+    <li><a href="#s3">非线性算子的精度策略与"浮点孤岛"</a></li>
+    <li><a href="#s4">为什么 Attention 极难量化，而 FFN 却可以</a></li>
+    <li><a href="#s5">量化落地的工程判据</a></li>
+    <li><a href="#s6">精度对齐：从"容差内"到逐位相同</a></li>
+    <li><a href="#s7">全景总结</a></li>
+    <li><a href="#s8">参考链接</a></li>
+  </ol>
+</nav>
+
+<p>随着大语言模型（LLM）参数量的激增，量化技术（如 W8A8、W8A16）已成为推理部署的标配。但在工程实践中，常常会发现一个现象：<strong>明明配置了低精度，模型却经常"崩在别处"</strong>。</p>
+
+<p>要真正理解量化，必须跳出单纯的"位数（bit）"概念，把精度拆解为三个完全独立、处于不同阶段的概念：<strong>数据存储精度</strong>、<strong>算子计算精度</strong>，以及最容易被忽视的<strong>算子间数据传递精度</strong>。</p>
+
+<h2 id="s1">一、拆解三大精度概念</h2>
+
+<h3>1. 数据存储精度（Data Storage Precision）</h3>
+<p>指一个数值被写入显存或内存时所用的格式。在 LLM 中，最典型的是权重格式：FP16、BF16、FP8（E4M3/E5M2），甚至 INT4/INT8。不同格式的核心差异不在"位数"，而在<strong>指数位与尾数位的分配</strong>。</p>
+<p><strong>BF16 和 FP16 虽然都是 16 位，"精度画像"却完全不同</strong>。BF16 牺牲尾数，换来了与 FP32 相同的指数范围，所以不容易溢出，但"记住"细微差异的能力更弱；FP16 尾数更长，但动态范围窄，数值一旦超过 65504 就直接变成 <code>inf</code>。</p>
+<p>在训练中，存储精度还分层：<strong>主权重（master weights）通常保留 FP32</strong>，只在每次前向前才 cast 到 BF16/FP16 参与计算。这是因为优化器更新量往往远小于权重本身的量级，如果主权重也存成 16 位，更新会被舍入"吞掉"，模型实际上停止学习。这是存储精度独立于计算精度的最清晰例证。</p>
+
+<h3>2. 算子计算精度（Operator Compute Precision）</h3>
+<p>指一个具体算子（如矩阵乘、Softmax、LayerNorm）在执行运算的过程中，内部用什么精度完成乘加、累加和中间值的表示。它与输入数据的存储精度是<strong>解耦的</strong>。</p>
+<p>最典型的分离发生在 GEMM（通用矩阵乘）中：<strong>输入</strong>可以是低精度的（FP16 或 FP8 权重与激活），但这不意味着整个运算都在低精度下完成。<strong>累加器</strong>（accumulator）的精度才是决定性变量。一个 <code>[M,K]×[K,N]</code> 的矩阵乘要做 K 次累加，如果累加器本身是 FP16，当 K 很大时，尾部的小数贡献会被中间的大数"吃掉"（catastrophic cancellation），而且一旦部分和超过 65504，直接变成 <code>inf</code>，后续层随即产生 <code>NaN</code>。</p>
+<blockquote>
+  <p>一个来自 llama.cpp 的案例：在 CUDA 后端，量化权重（IQ1_M）走 cuBLAS 路径时，曾使用 FP16 累加和 FP16 结果缓冲区。测试中某些矩阵乘的结果约为 <strong>1.3×10⁵</strong>，超过了 FP16 的 65504 上限，于是结果变成 <code>inf</code>，下一层随即变成 <code>NaN</code>；而 CPU 参考实现保持有限值。修复方式不是改变权重的存储格式，而是让 GEMM <strong>仍用 FP16 操作数，但用 FP32 累加并存储结果</strong>。</p>
+</blockquote>
+
+<h3>3. 算子间的数据传递精度（Inter-Operator Transfer Precision）</h3>
+<p>这是三者中最隐蔽的一个。当一个算子的输出需要经由通信链路（all-reduce、reduce-scatter、all-gather）交给另一个算子或另一个设备时，它必须被序列化为某种格式进行传输；如果接收方之后再升到更高精度，<strong>在源头发生的舍入损失是不可逆的</strong>。</p>
+<p>vLLM 的一个张量并行（TP）案例把这个问题说得很清楚：在 TP 下的 row-parallel 层中，每个 GPU 先计算自己负责的那部分 partial sum（部分和），然后通过 all-reduce 把各卡的部分和加总。过去，每个 rank 在 all-reduce <strong>之前</strong>就把 partial sum 舍入成 BF16。问题在于：BF16 的尾数只有 7 位，两个 rank 的部分和在某些维度上发生<strong>相消</strong>时，额外的舍入误差会被急剧放大。实测中，Qwen3-4B 和 14B 在 TP=2 下，误差超过该行 RMS 1% 的 token 数量分别是单 GPU 的 <strong>4.75 倍</strong>和 <strong>5.53 倍</strong>。</p>
+<p>关键的一点是：<strong>在 all-reduce 之后把 BF16 部分和升到 FP32 并不能挽回损失</strong>，因为舍入已经在每个 rank 写出 partial sum 的那一刻发生了，升精度只是把已经被截断的值用更宽的容器装起来。真正的修复是<strong>改变传递本身的精度</strong>：让 row-parallel GEMM 以 <strong>FP16 写出 partial sum</strong>（尾数精度是 BF16 的 8 倍），all-reduce 也在 FP16 中完成，最后才在加总之后舍入一次到 BF16。</p>
+
+<h2 id="s2">二、反量化与再量化：INT32 累加之后的分叉</h2>
+
+<p>放到 Transformer 的结构里看，SmoothQuant W8A8 中的"反量化"会变得非常具体：它发生在<strong>每一个量化线性层（Linear Layer）的矩阵乘法（GEMM）内部，是累加完成之后的尾声（Epilogue）步骤</strong>。它不作用于任何存储的权重或激活张量，而是作用于 Tensor Core 刚刚算完的 INT32 累加器。</p>
+
+<h3>数学推导</h3>
+<p>在纯整数（W8A8）推理网络中，Tensor Core 不认识浮点，只做纯粹的整数乘加。假设输入的浮点激活为 X，浮点权重为 W，激活量化尺度为 <code>s_x</code>，权重量化尺度为 <code>s_w</code>：</p>
+<div class="formula">
+  Acc<sub>INT32</sub> = Σ( X<sub>int8</sub> × W<sub>int8</sub> ) = Y<sub>fp</sub> / ( s<sub>x</sub> × s<sub>w</sub> )
+</div>
+<p>硬件算出的 INT32 累加器，实际上是一个剥离了物理量纲的"半成品"。此时，累加器之后的数据流走向，决定了使用哪个公式。</p>
+
+<h3>情况一：反量化（Dequantization），走向浮点域</h3>
+<p>如果下一个算子（如 LayerNorm、Softmax）需要浮点输入，只需乘回两个 scale：</p>
+<div class="formula">
+  Y<sub>fp</sub> = Acc<sub>INT32</sub> × ( s<sub>x</sub> × s<sub>w</sub> ) + bias
+</div>
+<p>这在 GPU 的 Kernel 中通常在 epilogue（尾声）融合完成，INT32 不落盘，直接转换为 FP16/BF16 写出。这标志着<strong>"算子计算精度"的结束，以及"算子间传递精度"的开始</strong>。</p>
+
+<h3>情况二：再量化（Requantization），走向下一个整数域</h3>
+<p>如果这是一个纯整数网络，下一层期望 INT8 输入（设其 scale 为 <code>s_y</code>），则需要先恢复浮点，再除以新 scale，最后取整：</p>
+<div class="formula">
+  Y<sub>int8</sub> = round( Acc<sub>INT32</sub> × ( s<sub>x</sub> × s<sub>w</sub> ) / s<sub>y</sub> ) = Acc<sub>INT32</sub> × s<sub>eff</sub>
+</div>
+<p>这里的 <code>s_eff</code> 就是有效缩放因子，数据完全不需要回到浮点域，直接在寄存器内完成形态转换。</p>
+
+<blockquote>
+  <p><strong>特例：腾讯 IEG 的 W8A16 方案（Qwen3-Omni）</strong></p>
+  <p>对于权重量化、激活不量化的 W8A16，根本没有 INT32 累加。它在读取 INT8 权重时，直接乘以 <code>s_w</code> 反量化为 FP16，再与 FP16 激活做浮点矩阵乘。反量化发生在<strong>输入侧的操作数上</strong>，而不是输出侧的累加结果上，并通过 <code>fused dequant+GEMM</code> 融合在同一个 kernel 中完成。</p>
+</blockquote>
+
+<h3>在 Qwen3-Omni 模型结构中的落点</h3>
+<p>Qwen3-Omni 采用 <strong>Thinker–Talker 架构</strong>。应用 SmoothQuant W8A8 时：</p>
+<ul>
+  <li><strong>Audio Encoder</strong> 和 <strong>Vision Encoder</strong> 通常保持原精度（FP16/BF16），不涉及 INT8 反量化。</li>
+  <li><strong>Thinker 和 Talker 的语言模型骨干</strong>中的线性层会被替换为 INT8 版本。平滑因子 S 在离线阶段就被折叠进了前一个 LayerNorm 的权重和当前线性层的权重中。</li>
+  <li>当音频和文本的联合表征进入 <strong>Thinker 的某个 Transformer 层</strong>时，其 <strong>MLP 模块</strong>（例如 <code>gate_proj</code>）会执行上述流程：激活被动态量化为 INT8，与 INT8 权重做整数 GEMM，再在 epilogue 中完成反量化，输出 FP16 结果。这个结果继续流向下一层，或者作为 <strong>Talker</strong> 的输入，重复同样的过程。</li>
+</ul>
+
+<h2 id="s3">三、非线性算子的精度策略与"浮点孤岛"</h2>
+
+<p>在 LLM 推理中，LayerNorm、Softmax、RoPE、SiLU 这几个非线性算子的精度策略可以概括为：<strong>存储用低精度（BF16/FP16），关键计算用高精度（FP32）</strong>。这是"存储精度"与"计算精度"分离的典型体现。</p>
+
+<div class="table-wrap">
+<table>
+  <thead>
+    <tr><th>算子</th><th>典型计算精度</th><th>关键原因与实现细节</th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><strong>LayerNorm / RMSNorm</strong></td>
+      <td>FP32（均值、方差、除法）</td>
+      <td>需要计算均值、方差并涉及除法，对精度极其敏感。如果在 FP16 下计算，很容易出现 <code>NaN</code> 或 <code>Inf</code>。有实践指出，为 DeepSeek v3.2 的融合索引器将 LayerNorm 权重保持为 FP32，正是为了防止精度损失。修正方案通常是把输入提升（upcast）到 FP32 再计算。</td>
+    </tr>
+    <tr>
+      <td><strong>Softmax</strong></td>
+      <td>FP32</td>
+      <td>包含指数运算 <code>exp</code>，对动态范围要求极高。在 FP16 下，<code>exp(x)</code> 对稍大的 x 就会溢出为 <code>Inf</code>；如果下溢为 0 则导致除零。主流框架中，vLLM 的 MoE 路由里 Softmax 累加器被固定为 FP32，FlashAttention 也说明其 Softmax 内核执行的是 FP32 标量操作。计算前通常会减去输入的最大值（max-subtraction）以保证稳定。</td>
+    </tr>
+    <tr>
+      <td><strong>RoPE</strong></td>
+      <td>FP32（角度、cos/sin 缓存）</td>
+      <td>通过旋转向量编码位置信息，角度相位的微小误差会随序列长度累积。有报告指出，在长上下文（256K–1M）场景下，使用 FP32 的 cos/sin 缓存仍可能漂移，而 BF16 的 <code>inv_freq</code> 缓冲区会丢失精度，导致 RoPE 角度漂移。因此实践中会保留 FP32 的 <code>inv_freq</code> 缓冲区，并强制角度矩阵乘法在真正的 IEEE FP32 下计算，即使全局设置是 TF32。</td>
+    </tr>
+    <tr>
+      <td><strong>SiLU / GELU</strong></td>
+      <td>FP32（sigmoid、exp 计算）</td>
+      <td>包含 <code>exp</code> 运算。FP16 下的 sigmoid 会在输入绝对值较大时饱和。有工程规范要求，当输入为 FP16 或 BF16 时，所有 sigmoid 和 GELU 计算都必须在 FP32 下运行。在具体 Kernel 实现中，通常以 FP32 计算后再把结果舍入到 BF16；为了与 PyTorch 参考实现保持数值一致，有时会刻意使用全精度的 <code>expf</code> 而不是快速低精度的 <code>__expf</code>。</td>
+    </tr>
+  </tbody>
+</table>
+</div>
+
+<p>这些算子是计算图中难以绕过的"浮点孤岛"。数据在经过 INT8 的 Linear 层之后，一旦进入这些算子，就必须<strong>反量化（Dequantize）回浮点域</strong>（通常是 FP32），处理完毕后再<strong>重新量化（Quantize）</strong>成 INT8，才能进入下一个 Linear 层。量化推理中大量的转换开销，正是来自这些边界。</p>
+
+<h2 id="s4">四、为什么 Attention 极难量化，而 FFN 却可以</h2>
+
+<p>"连续整数路径"是决定量化能否带来真正加速的关键。如果为了量化一个算子，而在它前后插入大量格式转换，往往是赔本买卖。</p>
+
+<p><strong>Attention 的难点</strong>：Attention 模块的核心是 <code>QK^T</code> 的批量矩阵乘和 Softmax。因为 Softmax 的存在，即使量化了前置的 <code>q_proj</code> 和 <code>k_proj</code>，数据在进入 Softmax 之前依然必须反量化回 FP32 或 FP16。这种"孤立的量化算子"带来的转换开销，往往会抵消 Tensor Core 节省的时间。有实测表明，给短上下文模型强上 Attention W8A8 甚至会导致推理变慢。</p>
+
+<p><strong>FFN 的突破口</strong>：FFN 层的结构很"干净"：<code>Linear → SiLU → Linear</code>。它没有 Softmax 这种复杂的非线性计算，<strong>绝大部分计算量集中在两个大的矩阵乘上</strong>，这形成了一条长且连续的整数计算路径。FFN 也有痛点：<strong>大规模离群值（Massive Outliers）</strong>。在 <code>down_proj</code> 层的输入处，常常存在少数尺度约为其他激活值 100 倍的离群值。这就需要用 <strong>SmoothQuant</strong>，通过数学等价的平滑因子，把激活的量化难度"迁移"给权重，从而保住 INT8 的精度。</p>
+
+<h2 id="s5">五、量化落地的工程判据</h2>
+
+<p>要评估激活量化是否能真正改善延迟，可以从以下三个维度解读。</p>
+
+<h3>1. 核心矛盾：收益（带宽与算力）与代价（误差与转换）</h3>
+<ul>
+  <li><strong>收益</strong>：把层输出（激活值）从 FP16 降到 INT8，最直接的好处是<strong>显存带宽减半</strong>。如果硬件跑整数乘加比浮点快，还能<strong>降低算术开销</strong>。</li>
+  <li><strong>代价</strong>：一是<strong>层间误差</strong>，INT8 分辨率不够，截断后传给下一层会造成不可逆的信息丢失；二是<strong>转换成本</strong>，Quantize 和 Dequantize 都要消耗额外的 ALU 算力和内存读写。</li>
+</ul>
+
+<h3>2. "连续整数路径"与"孤立的量化算子"</h3>
+<ul>
+  <li><strong>连续整数路径（收益最大）</strong>：像经典 CNN 的 <code>Conv1 (INT8) → Conv2 (INT8) → Pool (INT8)</code>，数据一直在 INT8 和 INT32 域里流转，省下大量数据搬运和浮点运算。</li>
+  <li><strong>孤立的量化算子（得不偿失）</strong>：如果在 FP16 网络里只把一个 Linear 层换成 INT8，数据流就变成 <code>上一层输出(FP16) → 插入 Quantize → 跑一次 INT8 GEMM → 插入 Dequantize → 下一层(FP16)</code>。只省了这一个 GEMM 的一点算力，却多付了两次格式转换和内存读写的开销。</li>
+</ul>
+
+<h3>3. 决定延迟的四个工程变量</h3>
+<ul>
+  <li><strong>Supported kernels</strong>：非 CUDA 硬件如果对 INT8 整数 Tensor Core 支持不好，或者没有成熟的动态量化 Kernel，强行上 W8A8 反而会掉速。</li>
+  <li><strong>Scale handling</strong>：如果 Scale 是逐 token 动态变化的，硬件需要动态计算 absmax，会明显拖慢速度；如果能像 SmoothQuant 那样把 <code>s_x · s_w</code> 离线算好，或者融合在 epilogue 里，才能提速。</li>
+  <li><strong>Tensor lifetimes</strong>：如果一个张量算出来马上在 SRAM 里处理完，保持高精度无所谓；但如果要在显存里存很久（如 KV Cache），量化成 INT8 的收益非常大。</li>
+  <li><strong>Export graph boundaries</strong>：这一点影响最大。编译器发现 LayerNorm 不支持 INT8，会在它前后强制插入 Quant 和 Dequant 节点，这些"遗留的边界"就是性能杀手。</li>
+</ul>
+
+<h2 id="s6">六、精度对齐：从"容差内"到逐位相同</h2>
+
+<p>美团把训推一致性的判定标准推到了 <strong>bitwise（逐位相同）</strong>，本质上是在回答一个比"输出对不对"更苛刻的问题：<strong>同一份权重，仅仅换了一种并行切分方式或部署配置，模型的行为会不会发生任何数值意义上的改变？</strong></p>
+
+<p>比较的对象不是最终生成的文本，而是<strong>逐 token 的 logprob 序列</strong>，即采样之前的概率分布。它是确定性的，不受温度或随机种子影响。具体做法是<strong>按位模式直接比较</strong>：把训练侧和推理侧导出的 logprob 序列，以 float32 或 float64 的位模式逐位比对，而不是"先算差值再看是否小于 epsilon"。</p>
+
+<h3>根本原因：不是精度不够，是加法顺序变了</h3>
+<p>浮点加法不满足结合律。数学上 (a+b)+c 与 a+(b+c) 严格相等，但在有限精度下，<strong>分段边界一变，加法的结合顺序就变了，最低位就开始漂</strong>。张量并行是最典型的触发场景：切分之后，每张卡各算一段局部部分和，最后通过跨卡归约合并。<strong>归约的树形结构或分段边界一变，最终结果的末几位就可能不同</strong>。</p>
+
+<h3>修复思路：改的不是精度，是计算的组织方式</h3>
+<p>美团的做法是<strong>用完整的 K 维计算代替分段求和</strong>。训练侧保留权重分片，通过<strong>权重 All-Gather</strong> 和<strong>输入 AlltoAll</strong>，让每一张卡都能独立完成完整的 K 维 GEMM，从而避免对局部部分和做跨卡 Reduce-Scatter 求和。这样，无论并行度是 4 路、8 路还是 16 路，GEMM 内部的累加顺序在逻辑上都是同一套。</p>
+
+<h3>验证覆盖：四组配置</h3>
+<ul>
+  <li><strong>① 训练与推理整体对齐</strong>：最基础的一组。</li>
+  <li><strong>② Prefill 与 Decode 对齐</strong>：两段通常使用不同的并行策略（如 Decode 阶段把 <code>o_proj</code> 和 <code>fc2</code> 改为 column-parallel），算子组合不同，数值路径必须被证明一致。</li>
+  <li><strong>③ 同阶段内换并行度</strong>：4 路换 8 路、8 路换 16 路，逐位是否仍然相同。这一组容易漏掉，因为并行度调整往往发生在扩缩容时。</li>
+  <li><strong>④ 跨硬件对齐</strong>：异构部署时必须单独覆盖。国产加速器与通用 GPU 的归约顺序、指令融合策略都不同。</li>
+</ul>
+
+<p>把 bitwise 标准放回存储、计算、传递三分法里：存储精度不是重点；算子计算精度部分相关，修复的办法不是调高精度，而是改变 GEMM 的组织方式；<strong>算子间传递精度是核心</strong>，归约的拓扑结构和加法顺序，是 bitwise 一致性最直接的控制变量。这条标准之所以成立，不是因为把每处计算都提到了最高精度，而是因为<strong>把计算的加法顺序做成了与并行配置无关的确定量</strong>。不是让误差足够小，而是让差异从一开始就不产生。</p>
+
+<h2 id="s7">七、全景总结</h2>
+
+<p>大模型的量化工程，本质上是一套关于"精度"的配置。存储精度决定显存占用，计算精度决定单次矩阵乘的准确度，传递精度决定数据在算子边界之间流动时的损耗。</p>
+
+<table>
+  <thead>
+    <tr><th></th><th>数据存储精度</th><th>算子计算精度</th><th>算子间传递精度</th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <th scope="row">作用阶段</th>
+      <td>数据驻留显存或内存时</td>
+      <td>算子执行乘加、累加、非线性变换时</td>
+      <td>算子输出通过通信交给下一算子或设备时</td>
+    </tr>
+    <tr>
+      <th scope="row">LLM 中体现</th>
+      <td>权重格式；主权重是否为 FP32</td>
+      <td>GEMM 累加器；Softmax、LayerNorm 等是否回退 FP32</td>
+      <td>TP 和 PP 中 All-Reduce 前部分和的舍入格式与归约顺序</td>
+    </tr>
+    <tr>
+      <th scope="row">核心风险</th>
+      <td>范围溢出或尾数不足</td>
+      <td>累加漂移、大数吃小数、指数溢出</td>
+      <td>通信前不可逆舍入；归约顺序随配置改变</td>
+    </tr>
+    <tr>
+      <th scope="row">典型修复</th>
+      <td>按层或按张量混合精度；主权重 FP32</td>
+      <td>低精度输入加 FP32 累加；敏感算子回退</td>
+      <td>在源头用更高尾数精度写出；固定加法顺序</td>
+    </tr>
+    <tr>
+      <th scope="row">独立性证据</th>
+      <td>存储 FP16 不等于计算 FP16</td>
+      <td>改累加器即可修复，不动权重格式</td>
+      <td>事后升精度无法挽回；改传递精度不必改存储</td>
+    </tr>
+  </tbody>
+</table>
+
+<p>把这三个概念分开看，才能理解为什么 LLM 的数值稳定性问题常常"看起来配置了 BF16，实际却崩在别处"：<strong>崩坏发生的那个环节，未必是你以为在控制精度的那个环节。</strong></p>
+
+<h2 id="s8">参考链接</h2>
+<div class="refs">
+  <p>[1] vLLM PR #61888，Opt-in FP16 partial sums for tensor-parallel row-parallel layers。<a href="https://app.semanticdiff.com/gh/vllm-project/vllm/pull/61888/overview" target="_blank" rel="noopener">SemanticDiff 概览</a>。FP16 部分和的动机、prescale 机制与精度数据。</p>
+  <p>[2] 阿里云开发者社区，《美团把训练和推理的概率做到逐位相同：分歧藏在一个加法顺序里》。<a href="https://developer.aliyun.com/article/1781637#1" target="_blank" rel="noopener">文章链接</a>。bitwise 判定标准、加法结合律与完整 K 维 GEMM 的修复方式。</p>
+  <p>[3] 美团技术博客，《美团正式发布 LongCat-2.5：面向智能体任务的原生多模态模型》。<a href="https://tech.meituan.com/2026/11/02/Meituan-LongCat-2.5.html" target="_blank" rel="noopener">文章链接</a>。训推精度一致性方案：训练、Prefill、Decode 独立并行配置，逐 token logprob 逐位一致。</p>
+</div>
+
+</div>
+</body>
+</html>

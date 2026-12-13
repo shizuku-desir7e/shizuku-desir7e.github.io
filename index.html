@@ -148,6 +148,17 @@
 <h2>Posts</h2>
 <ul class="post-list">
   <li class="post-item">
+    <div class="meta">2026-12-13 · 原理笔记 · 约 15 分钟</div>
+    <h3><a href="/posts/2026-12-13-llm-quantization-storage-compute-transfer.html">LLM 量化推理的底层逻辑：从存储、计算到数据流边界</a></h3>
+    <p>把量化推理的精度拆成三件独立的事：数据存储精度、算子计算精度、算子间数据传递精度。FP16 累加溢出成 inf、张量并行前把部分和舍入成 BF16 后无法挽回、SmoothQuant 在 INT32 累加之后分叉出的反量化与再量化、非线性算子为什么必须回到 FP32 计算，以及训推逐位一致卡在加法顺序上。</p>
+    <div class="tags">
+      <span class="tag">量化</span>
+      <span class="tag">推理部署</span>
+      <span class="tag">SmoothQuant</span>
+      <span class="tag">数值精度</span>
+    </div>
+  </li>
+  <li class="post-item">
     <div class="meta">2026-12-13 · 图解 · 约 15 分钟</div>
     <h3><a href="/posts/2026-12-13-fp8-to-nvfp4-explained.html">从 FP8 到 NVFP4 · 大模型浮点格式图解</a></h3>
     <p>用一个线性层看懂 FP8、FP4、MXFP4 和 NVFP4：位布局、块缩放、缩放沿哪个维度切，为什么同一个权重在前向和反向会用出不同的还原值（示例里是 1.5 和 2），二维块怎样保证转置一致，以及量化后的权重在磁盘上怎么保存。带三个可以动手的交互实验。</p>

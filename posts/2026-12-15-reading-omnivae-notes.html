@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="OmniVAE 论文阅读笔记：为什么把音视频对齐放进 VAE 的训练阶段，三阶段训练各自解决什么矛盾，损失配平为什么动态加权会压掉稀疏的对齐信号，因果 VAE 第一帧错位这个不报错的坑怎么发现和修，以及实验结论的适用边界。">
+<title>读 OmniVAE：音视频联合 VAE 的 Insight、实验、训练调度与工程坑</title>
+<style>
+  :root {
+    --text: #1f2328;
+    --muted: #59636e;
+    --bg: #ffffff;
+    --surface: #f6f8fa;
+    --border: #d1d9e0;
+    --accent: #0969da;
+    --accent-soft: #ddf4ff;
+    --warn: #9a6700;
+    --warn-bg: #fff8c5;
+    --ok: #1a7f37;
+    --ok-bg: #dafbe1;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+                 "Hiragino Sans GB", "Microsoft YaHei", "Source Han Sans SC",
+                 "Noto Sans CJK SC", sans-serif;
+    font-size: 17px;
+    line-height: 1.85;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 780px; margin: 0 auto; padding: 56px 24px 120px; }
+  header.post-header {
+    margin-bottom: 28px;
+    padding-bottom: 28px;
+    border-bottom: 1px solid var(--border);
+  }
+  header.post-header .kicker {
+    font-size: 13px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--accent);
+    font-weight: 600;
+    margin-bottom: 12px;
+  }
+  header.post-header .kicker a { color: inherit; }
+  header.post-header .kicker a:hover { text-decoration: none; opacity: 0.75; }
+  h1 { font-size: 34px; line-height: 1.3; margin: 0 0 18px; letter-spacing: -0.01em; }
+  .lede { font-size: 18px; color: var(--muted); line-height: 1.8; margin: 0; }
+  h2 { font-size: 25px; line-height: 1.4; margin: 56px 0 18px; padding-top: 12px; letter-spacing: -0.01em; }
+  h3 { font-size: 19px; line-height: 1.5; margin: 34px 0 12px; color: #2b3138; }
+  p { margin: 0 0 18px; }
+  strong { font-weight: 700; }
+  em { font-style: normal; color: var(--muted); }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol { margin: 0 0 20px; padding-left: 26px; }
+  li { margin-bottom: 9px; }
+  li > ul, li > ol { margin-top: 9px; margin-bottom: 4px; }
+  code {
+    font-family: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+    font-size: 0.88em;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    padding: 1px 5px;
+  }
+  table { width: 100%; border-collapse: collapse; margin: 26px 0; font-size: 15px; line-height: 1.6; }
+  thead th {
+    background: var(--surface);
+    text-align: left;
+    font-weight: 700;
+    color: #2b3138;
+    border-bottom: 2px solid var(--border);
+    padding: 11px 13px;
+    white-space: nowrap;
+  }
+  tbody td { border-bottom: 1px solid var(--border); padding: 10px 13px; vertical-align: top; }
+  tbody tr:nth-child(even) { background: #fbfcfd; }
+  tbody tr:hover { background: var(--accent-soft); }
+  td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .callout {
+    margin: 24px 0;
+    padding: 16px 20px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+  }
+  .callout.warn { background: var(--warn-bg); border-color: #eac54f; }
+  .callout .label {
+    display: block;
+    font-size: 12.5px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    margin-bottom: 8px;
+    color: var(--accent);
+  }
+  .callout.warn .label { color: var(--warn); }
+  .callout p:last-child, .callout ul:last-child, .callout ol:last-child { margin-bottom: 0; }
+  .toc {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 20px 24px;
+    margin: 36px 0 8px;
+    font-size: 15.5px;
+  }
+  .toc .toc-title {
+    font-size: 12.5px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 10px;
+  }
+  .toc ol { margin: 0; padding-left: 22px; }
+  .toc li { margin-bottom: 5px; }
+  @media (max-width: 640px) {
+    .wrap { padding: 36px 18px 80px; }
+    h1 { font-size: 27px; }
+    h2 { font-size: 22px; }
+    body { font-size: 16px; }
+    table { font-size: 13.5px; display: block; overflow-x: auto; white-space: nowrap; }
+    thead th, tbody td { white-space: normal; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="post-header">
+  <div class="kicker"><a href="/">← shizuku-desir7e 的博客</a></div>
+  <h1>读 OmniVAE：音视频联合 VAE 的 Insight、实验、训练调度与工程坑</h1>
+  <p class="lede">
+    OmniVAE 在音视频 VAE 的训练阶段加入跨模态对比和语义蒸馏，让下游生成模型不必从零学同步。这篇笔记记四件事：核心思路、实验全景、三阶段训练各自解决什么矛盾，以及踩过哪些坑、怎么补救。
+  </p>
+</header>
+
+<div class="callout">
+  <span class="label">论文与代码</span>
+  <ul>
+    <li>论文：<a href="https://arxiv.org/abs/2607.23855" target="_blank" rel="noopener">OmniVAE: An Audio-Video VAE with Cross-Modal Alignment for Joint Generation</a>（arXiv:2607.23855）</li>
+    <li>代码：<a href="https://github.com/OpenMOSS/OmniVAE" target="_blank" rel="noopener">github.com/OpenMOSS/OmniVAE</a></li>
+  </ul>
+</div>
+
+<nav class="toc">
+  <div class="toc-title">目录</div>
+  <ol>
+    <li><a href="#s1">核心 insight：下游难学，先查上游表征</a></li>
+    <li><a href="#s2">架构与规模</a></li>
+    <li><a href="#s3">三阶段训练细节</a></li>
+    <li><a href="#s4">损失配平：按损失幅度加权</a></li>
+    <li><a href="#s5">补救链汇总</a></li>
+    <li><a href="#s6">实验全景与成功经验</a></li>
+    <li><a href="#s7">因果 VAE 第一帧错位坑与解法</a></li>
+    <li><a href="#s8">审稿人视角短板与一句话带走</a></li>
+  </ol>
+</nav>
+
+<h2 id="s1">一、核心 insight：下游难学，先查上游表征</h2>
+
+<p><strong>问题定位</strong>：现有的 T2AV 方法大多用分别独立训练的音频 VAE 和视频 VAE，两个 latent space 之间没有跨模态对齐。下游生成模型（DiT）必须同时学数据分布和跨模态对应关系，细粒度同步（口型、音效时序）因此难学好。</p>
+
+<p><strong>核心判断</strong>：tokenizer 定义了生成模型要学的表征空间，但只靠重建目标训出来的 latent 缺乏语义结构和跨模态对齐。与其让生成模型从零学同步，不如在 VAE 训练阶段把对齐信号注入 latent。</p>
+
+<p><strong>方法</strong>：两个互补的目标，都只在训练期使用，推理时没有额外开销。</p>
+<ol>
+  <li><strong>段级音视频对比学习（AVCLIP）</strong>：对同步的短音频段和视频段做双向 InfoNCE，把两个 latent space 在时间与语义维度上对齐。</li>
+  <li><strong>模态特定的语义蒸馏</strong>：把预训练 Qwen3-Omni 的视觉、音频编码器特征蒸馏进各自的 VAE latent，提升单模态 latent 的可学习性。</li>
+</ol>
+
+<p><strong>可迁移的原则</strong>：在任何"上游 tokenizer 加下游生成"的管线里，下游在某一种条件信号上表现差，先查上游表征里有没有编码这个信号，而不是急着加条件模块或加大模型。</p>
+
+<h2 id="s2">二、架构与规模</h2>
+
+<ul>
+  <li><strong>视频分支</strong>：Wan2.2 VAE backbone，时空下采样（时间 4×、空间 8×），输入 256×256、24fps。</li>
+  <li><strong>音频分支</strong>：DAC 风格的连续 VAE，48kHz 波形。</li>
+  <li><strong>参数量</strong>：视频 VAE 704.7M 加音频 VAE 371.6M，约 1.08B，推理时只保留这部分。对比头 20.5M 加蒸馏 projector 29.0M，约 49.5M，<strong>训练完就丢弃</strong>，VAE 的接口不变。</li>
+  <li><strong>分辨率与帧数</strong>：256×256；帧数 121 或 193。</li>
+</ul>
+
+<h2 id="s3">三、三阶段训练细节</h2>
+
+<div class="callout">
+  <span class="label">与官方仓库的对应关系</span>
+  <p>官方仓库的训练脚本是四段：<code>stage1_*_recon</code>（音频、视频各一个）、<code>stage2_*_distill</code>（音频、视频各一个）、<code>stage3_av_align</code>、<code>stage4_audio_decoder_ft</code>。本文按逻辑归为三段：重建、对齐（含蒸馏）、修音频解码器，其中蒸馏在仓库里是单独的一段。</p>
+</div>
+
+<h3>Stage 1：独立重建预训练</h3>
+<ul>
+  <li><strong>目标</strong>：只用重建损失，分别预训练视频 VAE 和音频 VAE。</li>
+  <li><strong>视频损失</strong>：L1、LPIPS、KL。</li>
+  <li><strong>音频损失</strong>：波形重建、多分辨率 Mel、KL。</li>
+  <li><strong>对抗监督</strong>：两个分支都用；音频分支额外用判别器的 feature matching。</li>
+  <li><strong>设置</strong>：121 帧片段，250k 步，两个模态独立训练。</li>
+  <li><strong>为什么这样做</strong>：重建是稠密信号，需要大量步数；对比和蒸馏要等 latent 有了基本的重建形状之后才有效。这一步同时保住感知质量。</li>
+</ul>
+
+<h3>Stage 2：联合训练对比与蒸馏，去掉判别器</h3>
+<ul>
+  <li><strong>目标</strong>：加入 AVCLIP 对比对齐和模态特定的语义蒸馏，两个 VAE 联合优化。</li>
+  <li><strong>损失</strong>：视频侧为 <code>λ_vr·L_vr + λ_vd·L_vd + λ_avclip·L_avclip</code>，音频侧为 <code>λ_ar·L_ar + λ_ad·L_ad + λ_avclip·L_avclip</code>。<code>L_avclip</code> 是共享的，同时监督两个 encoder，联合优化时只算一次。</li>
+  <li><strong>蒸馏细节</strong>：教师取 Qwen3-Omni 视觉第 27 层、音频第 18 层；轻量 projector 做通道投影，再用平均池化做时间对齐；视频第一帧的 latent 对齐教师的图像特征，其余帧对齐视频特征；视觉教师特征做空间归一化（iREPA 的做法）；损失用 sigmoid-cosine。</li>
+  <li><strong>对比细节</strong>：8 秒的 clip 切成 S=48 段，每段 1/6 秒；视频 latent 先做空间聚合（轻量 Transformer），再做时间池化，音频用 ConvNeXt-1D 做时间聚合；<strong>对比分支排除视频 latent 的第一帧</strong>；三层负样本分别是 clip 内 47 个、同源 sibling 48 个、跨视频 24 个，约 2:2:1；双向 InfoNCE，温度 τ 可学习。</li>
+  <li><strong>调度</strong>：这一阶段内部再分两步。<strong>先冻结视频 VAE</strong>，优先优化音频重建和跨模态对齐；随后解冻视频 VAE，联合优化所有目标。</li>
+  <li><strong>为什么去掉判别器和 feature matching</strong>：对比需要长 clip 和大的负样本池，显存吃紧，只能砍判别器。</li>
+  <li><strong>设置</strong>：193 帧片段，82k 步，全局 batch 256。视频和音频分支从"重建加蒸馏"的 checkpoint 初始化，对比头从头训练。</li>
+  <li><strong>副作用</strong>：音频失去对抗监督，重建出来的音频有轻微电子伪影（ViSQOL 从 4.55 降到 4.08，Mel 从 0.44 升到 0.74）。</li>
+</ul>
+
+<h3>Stage 3：冻结音频编码器，微调解码器</h3>
+<ul>
+  <li><strong>做法</strong>：冻结音频 encoder，保住 Stage 2 对齐好的 latent 几何；只微调音频 decoder，损失用 Stage 1 的音频损失，恢复对抗监督和 feature matching。</li>
+  <li><strong>逻辑</strong>：对齐信息编码在 encoder 输出的 latent 里，decoder 只负责从 latent 还原波形。修 decoder 不会破坏对齐，只是把感知质量找回来。</li>
+  <li><strong>效果</strong>：电子伪影消除。论文称对目标指标的影响可以忽略，客观指标基本不变，感知质量恢复。</li>
+  <li><strong>视频分支不动</strong>。</li>
+</ul>
+
+<p><strong>三阶段的本质</strong>：先有重建，再加对齐（代价是牺牲判别器），最后修感知（冻结对齐的一侧，只修还原的一侧）。每一步只动一个变量。</p>
+
+<h2 id="s4">四、损失配平：按损失幅度加权</h2>
+
+<p>论文的做法是"以对比损失为锚的幅度加权"：先测各组损失的初始量级，以最弱、最稀疏的对比损失为锚（系数取 1），再反推其他系数，让各项的贡献量级可比。系数一次性定死，训练中不动态调整。</p>
+
+<p>论文表 6 对比了三种策略，其中两种是负面结果：</p>
+
+<table>
+  <thead>
+    <tr><th>策略</th><th class="num">Intra A@48</th><th class="num">Overall A@64</th><th class="num">STOI</th><th class="num">PESQ-WB</th><th class="num">PSNR</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><strong>按损失幅度（本文）</strong></td><td class="num"><strong>0.51</strong></td><td class="num"><strong>0.24</strong></td><td class="num">0.994</td><td class="num">4.41</td><td class="num">34.1</td></tr>
+    <tr><td>GradNorm（末层梯度代理）</td><td class="num">0.44</td><td class="num">0.17</td><td class="num">0.995</td><td class="num">4.42</td><td class="num">35.4</td></tr>
+    <tr><td>基于不确定性的自适应加权</td><td class="num">0.29</td><td class="num">0.13</td><td class="num">0.994</td><td class="num">4.45</td><td class="num">33.4</td></tr>
+  </tbody>
+</table>
+
+<p>三者的重建指标接近，对齐指标则相差明显：Intra A@48 最高 0.51、最低 0.29，Overall A@64 最高 0.24、最低 0.13，都相差约 1.8 倍。</p>
+
+<p>原因在于两类信号的密度不同。重建是稠密信号，每个像素、每个采样点都有贡献；对比是稀疏信号，每段只贡献一个标量。按梯度或不确定性自适应调权时，稠密项在统计上压过稀疏项，动态机制倾向于保护主导项，把稀疏的对齐信号慢慢挤掉。按量级配平并一次性定死，反而保住了稀疏信号的相对强度。</p>
+
+<p><strong>迁移时注意</strong>：锚点选初始梯度范数最小的那一组；系数按自己的损失量级重算，论文没有公开 λ；各项尺度相差一个量级以上时，先试简单的量级配平，不要默认上 Kendall 或 GradNorm。</p>
+
+<h2 id="s5">五、补救链汇总</h2>
+
+<ol>
+  <li><strong>判别器冲突，用 Stage 3 冻结 encoder、修 decoder</strong>：保住对齐，恢复感知。</li>
+  <li><strong>损失配平，用以对比为锚的幅度加权</strong>：保护稀疏信号，不被稠密的重建项淹没。</li>
+  <li><strong>分层负样本</strong>：clip 内 47 个、sibling clip 48 个、跨视频 24 个（约 2:2:1），解决负样本难易结构的问题。</li>
+  <li><strong>三重数据过滤</strong>：音视频语义对齐打分、DeSync 同步过滤、音频事件检测，再配合 LLM 概念树检索，用来解决网络视频里音画弱相关的问题，最后得到 23M 个 clip，语音和非语音各占一半。</li>
+  <li><strong>256×256 下同步评估失效，用 LLM 把 Set3 的提示改写成特写镜头</strong>：这会损害与外部结果的可比性，属于不得不做的补救。</li>
+  <li><strong>因果 VAE 的第一帧错位，在段聚合前切掉 <code>z_0</code>，重映射时间边界，蒸馏侧单独对齐图像特征</strong>：见第七节。</li>
+</ol>
+
+<h2 id="s6">六、实验全景与成功经验</h2>
+
+<h3>五类实验</h3>
+<ol>
+  <li><strong>重建（表 2）</strong>：视频持平略降；音频明显退化，靠 Stage 3 补救。</li>
+  <li><strong>同步探测（表 3）</strong>：在 VGGSound-Sparse 上做 21 类偏移分类。Frozen A@1 从 6.4 升到 20.2，微调后从 7.0 升到 22.3，约 3 倍。归因上，AVCLIP 是主要贡献（6.4 到 18.1），蒸馏对同步几乎没有贡献（6.4 到 7.1）。</li>
+  <li><strong>下游 T2AV（图 2 和表 4）</strong>：DeSync 从 0.884 降到 0.570，降低 35%；LSE-C 从 1.479 升到 2.093；Video-Audio 相似度从 0.254 升到 0.274。<strong>Motion Score 是 0.456，是各方案里最低的</strong>（纯重建基线是 0.556），论文正文把它弱化成"大体相当"。</li>
+  <li><strong>对比池与粒度消融（表 5）</strong>：高帧率、细分段、长 clip 的组合最好（30.0%），短 clip 掉到 6.0%。</li>
+  <li><strong>损失配平消融（表 6）</strong>：见第四节。</li>
+</ol>
+
+<h3>成功经验</h3>
+<ul>
+  <li><strong>用便宜的探针驱动迭代</strong>：用同步探测代替昂贵的端到端评估，趋势一致。</li>
+  <li><strong>渐进的四档消融可以分离归因</strong>：Recon，加 Distill，加 AVCLIP，全量。</li>
+  <li><strong>训练期模块不增加推理开销</strong>：49.5M 参数训完即弃。</li>
+  <li><strong>分层负样本</strong>：比随机采样更可控、更容易解释。</li>
+  <li><strong>分阶段匹配收敛速度</strong>：每个阶段解决一个矛盾。</li>
+</ul>
+
+<h3>失败经验</h3>
+<p>动态加权反而损害对齐；判别器冲突导致音频伪影；256×256 下同步评估失效；对齐牺牲了运动质量；蒸馏教师没有做消融，归因不干净；第一帧错位。</p>
+
+<h3>缺口</h3>
+<p>高分辨率没有验证；分布外数据没有测；三层负样本的比例没有单独消融；四档消融不是等算力的，而且全量配置是从"加 Distill"的 checkpoint 初始化的。</p>
+
+<h2 id="s7">七、因果 VAE 第一帧错位坑与解法</h2>
+
+<p><strong>机理</strong>：因果时空 VAE 的第一帧 latent 单独处理，覆盖约 1 个输入帧；其余每个 latent 覆盖 4 个输入帧。如果段聚合时不排除第一帧，视频段和音频段的时间边界就会系统性偏移。它不报错，只是悄悄拉低同步指标。</p>
+
+<p><strong>解法</strong>：</p>
+<ol>
+  <li>段聚合前切掉 <code>z_0</code>，只用 <code>z_1</code> 到 <code>z_{Tv-1}</code>。</li>
+  <li>按剩余帧实际覆盖的时间 <code>(Tv-1)×4</code> 均匀切成 S 段（S=48，段长 0.17 秒，clip 长 8 秒），音频侧用同一组时间段做池化。</li>
+  <li>蒸馏侧让 <code>z_0</code> 对齐教师的图像特征，其余帧对齐视频特征。这和对比分支的用法不同，不要混在一起。</li>
+</ol>
+
+<p><strong>怎么确认修好了</strong>：排除之后，同步探针的 A@1 应该明显更高；打印每段的起止时间戳，确认段数和时间一致；用 2 秒的短 clip 做压力测试，差异会被放大；不排除第一帧时，对比 loss 降不到排除后的水平。</p>
+
+<h2 id="s8">八、审稿人视角的短板，以及一句话带走</h2>
+
+<p><strong>短板</strong>：重建退化，音频更明显；评估只在 256×256 上做，口型指标的可信度打折；教师没有做消融；Motion Score 是各方案里最低的；四档消融不是等算力。所以这些结论是强信号，还不是定论。</p>
+
+<p><strong>带走的</strong>：</p>
+<ul>
+  <li><strong>方法论</strong>：上游对齐优先于让下游硬学；训练期的辅助目标不增加推理成本，却能重塑 latent；用便宜的探针加渐进消融来迭代。</li>
+  <li><strong>教训</strong>：稠密项和稀疏项并存时，动态加权会损害稀疏项，要以量级配平为锚；判别器冲突时，冻结对齐的一侧、修还原的一侧；高分辨率评估和第一帧错位这两个坑要提前避开。</li>
+  <li><strong>提醒</strong>：论文给的是一种做法，不是一组超参数。阶段数、步数、系数、锚点，都要按自己的损失量级和显存条件重新推导。</li>
+</ul>
+
+</div>
+</body>
+</html>

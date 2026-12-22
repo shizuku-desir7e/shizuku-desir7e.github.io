@@ -180,6 +180,7 @@
     <li><a href="#s2">数据的单位：四条对齐的轨道</a></li>
     <li><a href="#s3">规模与格式</a></li>
     <li><a href="#s4">八个数据源的分工</a></li>
+    <li><a href="#s4b">结构表征谱系：5 种已见 + 11 种未见</a></li>
     <li><a href="#s5">两道质检</a></li>
     <li><a href="#s6">提示词是一份机器可读的合同</a></li>
     <li><a href="#s6b">完整译例：一份渲染合同</a></li>
@@ -286,7 +287,83 @@
 
 <p>于是 WildWorld 和 OmniWorld 被分流为“仅提供首帧外观”的样本。它们贡献审美分布，但不参与结构控制监督。这是整套构造中最重要的一次取舍：<strong>宁可少用一种漂亮数据，也不让不严格对齐的条件污染结构控制。</strong></p>
 
-<h2 id="s5">五、两道质检：先排除错位，再排除过粗</h2>
+<h2 id="s4b">五、结构表征谱系：5 种已见，11 种未见</h2>
+
+<p>八个数据源最终喂给模型的，是 16 种结构表征：训练期见过的 5 种，加上泛化基准里从未见过的 11 种。这个划分决定了“零样本泛化”到底是在什么意义上成立。</p>
+
+<h3>训练期见过的 5 种核心结构（Seen）</h3>
+<p>论文在问题形式化（§3.1）里把训练期的结构视频归纳为 5 类：</p>
+
+<table>
+  <thead>
+    <tr><th>序号</th><th>结构类型</th><th>对应训练数据源</th><th>画面具体形态</th><th>HF 公开状态</th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>1</td>
+      <td>灰色几何体块 / 白盒<br><em>Grey Block-out / White-box</em></td>
+      <td>Magpie（UE 录屏）<br>Blender（动画渲染）</td>
+      <td>无材质与复杂光影的纯灰几何体块或场景白模，锁定场景布局、角色体积与相机运动</td>
+      <td><code>train/magpie</code> 公开 30,597 条；<code>heldout</code> 含 16 条；Blender 未公开</td>
+    </tr>
+    <tr>
+      <td>2</td>
+      <td>语义分割图<br><em>Semantic Map / Segmentation</em></td>
+      <td>CARLA（自动驾驶仿真）</td>
+      <td>每个语义类别涂一种平坦纯色，只规定类别空间分布，不含表面纹理</td>
+      <td><code>train/carla</code> 公开 25,317 条；<code>heldout</code> 含 14 条</td>
+    </tr>
+    <tr>
+      <td>3</td>
+      <td>物体掩码 + 骨骼叠加<br><em>Object Masks + Skeletons</em></td>
+      <td>UnrealZoo（UE5 场景）</td>
+      <td>每个独立物体实例分配一种颜色掩码，角色骨骼直接画在掩码上方</td>
+      <td><code>train/unrealzoo</code> 公开 1,824 条；<code>heldout</code> 含 14 条</td>
+    </tr>
+    <tr>
+      <td>4</td>
+      <td>近场灰阶深度图<br><em>Near-range Depth / Grey Shading</em></td>
+      <td>自采引擎录屏<br><em>Engine Recordings</em></td>
+      <td>近景深度渲染为灰阶明暗阴影，远景与天空统一置黑，突出近场几何起伏</td>
+      <td>训练集未公开；<code>heldout</code> 公开 9 条；<code>hard</code> 含 49 例 Depth Anything 3 提取样本</td>
+    </tr>
+    <tr>
+      <td>5</td>
+      <td>三维拟合人体网格<br><em>3D Body Mesh / Fitted SMPL</em></td>
+      <td>YouTube 单主角视频</td>
+      <td>用 GVHMR 拟合主角 SMPL 网格，按目标机位渲染为白底灰人，只约束人体姿态与位移</td>
+      <td>训练集未公开；<code>benchmark/hard</code> 含同类拟合 SMPL 测试例</td>
+    </tr>
+  </tbody>
+</table>
+
+<p>下载口径要分清：只拉 <code>train/</code> 拿到前 3 种；加上 <code>benchmark/heldout</code> 覆盖前 4 种；<code>benchmark/hard</code> 才有完整的 16 种（5 种已见 + 11 种未见）。</p>
+
+<p>一个代码层面的细节：论文把灰盒和白盒并成一类，但固定句式文件 <code>skills/solarrenderer-caption/conditions.py</code> 里 <code>DEFINE</code> 有 6 个训练键，<code>scene_graybox</code> 与 <code>scene_whitebox</code> 是分开的。所以“5 种”是论文的表征口径，“6 个”是代码的实现口径，不矛盾。</p>
+
+<h3>泛化基准中的 11 种未见结构（Unseen）</h3>
+<p>在 <code>benchmark/hard</code> 的 208 个用例中，74 个标着 <code>condition_seen_in_training: false</code>。作者把这些未见结构分成四族：姿态骨架、手绘线稿、图形缓冲通道，以及三维与动捕代理。论文正文和数据集文档点名的包括：</p>
+
+<ol>
+  <li><strong>纯 2D 姿态骨架</strong>：只有关节连线，没有训练期 UnrealZoo 那层彩色实例分割底图。</li>
+  <li><strong>铅笔分镜手稿</strong>：手绘铅笔线条分镜动画。</li>
+  <li><strong>儿童蜡笔画</strong>：粗糙手绘蜡笔涂鸦与色块。</li>
+  <li><strong>法线贴图</strong>：编码表面朝向的 RGB 法线缓冲通道。</li>
+  <li><strong>三维线框图</strong>：无表面着色填充的纯多边形网格线框。</li>
+  <li><strong>三维点云</strong>：离散三维空间点的投影序列。</li>
+  <li><strong>带反光标记点的动捕 SMPL 渲染</strong>：保留光学动捕标记点的粗糙人体网格，以及原始 DirtyMoCap 工程画面。</li>
+  <li><strong>其他引擎缓冲与绑定角色代理</strong>：包括无纹理 Mixamo 动作角色，以及编程 Agent 在游戏引擎里导出的其余图像缓冲与三维几何通道。</li>
+</ol>
+
+<p>这里最值得注意的不是名单，而是实现方式：未见结构没有对应的训练键，统一走 <code>custom_condition(looks_like, not_shown)</code>——用一句自然语言描述“它看起来像什么”，再用一句固定句式声明“它的表现形式不要照抄”。这正是开放词汇文本绑定相对固定 Control Embedding 的优势：新结构换一句描述即可，不用加参数、不用重训。</p>
+
+<p>要查全部 16 种表征的精确键名与固定句式，只需拉取很小的 benchmark 目录：</p>
+<div class="callout">
+  <span class="label">查证入口</span>
+  <p><code>hf download Enderfga/SolarRenderer-Data --repo-type dataset --include "benchmark/*"</code>，然后看用例 JSON 里的 <code>tags</code> 和 <code>condition_seen_in_training</code> 字段；固定句式则在主仓库 <code>skills/solarrenderer-caption/conditions.py</code>。</p>
+</div>
+
+<h2 id="s5">六、两道质检：先排除错位，再排除过粗</h2>
 <p>论文把结构条件失效分成两类：一类是目标在时间或空间上错位，另一类是虽然对齐但太粗糙，无法描述目标。</p>
 
 <p>对应两道前置检查：</p>
@@ -305,7 +382,7 @@
 
 <p>一句话：<strong>第一道检查保证“位置对”，第二道检查保证“信息够”。</strong></p>
 
-<h2 id="s6">六、提示词不是文案，而是一份机器可读的合同</h2>
+<h2 id="s6">七、提示词不是文案，而是一份机器可读的合同</h2>
 <p>SolarRenderer 的 caption 采用六段式结构：</p>
 <ol>
   <li><code>subject_definitions</code>：定义输入分别是什么；</li>
@@ -348,7 +425,7 @@
 
 <p>失败会重新生成，最多重试三次。这里的重点不是“文案优美”，而是防止脏标注入库：文本里引用了不存在的参考，或提示词与实际输入矛盾，都会直接变成训练噪声。</p>
 
-<h2 id="s6b">七、完整译例：一份渲染合同长什么样</h2>
+<h2 id="s6b">八、完整译例：一份渲染合同长什么样</h2>
 
 <p>下面这条例子来自源笔记，是六段式 prompt 的中文译文。它展示了一条“结构 + 首帧 + 文本”样本里，输入定义、保留规则和视频分镜是怎么写在一起的。</p>
 
@@ -395,7 +472,7 @@
 
 <p>它也在结尾放了一条全局兜底：“没有突兀的镜头运动或剪辑，全程保持一致的观察视角”。少步采样里，这种负面约束比事后返工便宜得多。</p>
 
-<h2 id="s7">八、评测集怎么造：既要“能对账”，也要“能泛化”</h2>
+<h2 id="s7">九、评测集怎么造：既要“能对账”，也要“能泛化”</h2>
 <p>SolarRenderer 构造了两套互补的测试集。</p>
 
 <h3>分布内留出集：53 条</h3>
@@ -409,11 +486,11 @@
 <p>真正巧妙的地方在于：同一条结构视频的第 0 帧可以被重绘成不同画风，从而在严格固定底层运动的前提下，单独检验外观迁移能力。这样才能把“结构跟得准不准”和“画风变得好不好”分开，而不是混成一个总分。</p>
 
 <div class="callout warn">
-  <span class="label">未核实</span>
-  <p>源笔记把首帧重绘工具写成了 Nano Banana，但我没有在论文全文可访问文本中找到这一名称；因此这里只保留“重绘首帧”这一方法思想，不把具体工具名当作已核实事实。</p>
+  <span class="label">出处说明</span>
+  <p>论文全文可访问文本里没有点名首帧重绘工具，但数据集 README 与 <code>benchmark/</code> 的说明都明确写了 Nano Banana。这里按数据集侧的资料保留工具名。</p>
 </div>
 
-<h2 id="s8">九、为什么这一切服务于“四步渲染”</h2>
+<h2 id="s8">十、为什么这一切服务于“四步渲染”</h2>
 <p>SolarRenderer 的加速部分不是从零训练一个四步学生，而是从同主干预训练的四步 LoRA 出发。它把两个 LoRA 分开：</p>
 <ul>
   <li>控制 LoRA 决定“如何遵循结构”；</li>
@@ -430,7 +507,7 @@
 
 <p><strong>四步渲染不是数据集的附属结果，而是对数据集质量的集中检验。</strong></p>
 
-<h2 id="s9">十、收束：这套数据集真正做对了什么</h2>
+<h2 id="s9">十一、收束：这套数据集真正做对了什么</h2>
 <p>把整条链串起来：</p>
 <ol>
   <li><strong>问题定义</strong>：要做结构到视频，不是普通文生视频；</li>

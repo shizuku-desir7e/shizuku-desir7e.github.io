@@ -1,0 +1,412 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="SolarRenderer 训练方式笔记：底座冻结、控制与加速双 LoRA 正交解耦；四阶段权重继承链；Stage 1 到 Stage 4 的目标、冻结范围、初始化与超参；以及部分条件外推和零初始化扩秩两个设计细节。">
+<title>SolarRenderer: Few-Step Generative Reference Rendering 2.训练方式</title>
+<script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+<style>
+  :root {
+    --text: #1f2328;
+    --muted: #59636e;
+    --bg: #ffffff;
+    --surface: #f6f8fa;
+    --border: #d1d9e0;
+    --accent: #0969da;
+    --accent-soft: #ddf4ff;
+    --warn: #9a6700;
+    --warn-bg: #fff8c5;
+    --ok: #1a7f37;
+    --ok-bg: #dafbe1;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+                 "Hiragino Sans GB", "Microsoft YaHei", "Source Han Sans SC",
+                 "Noto Sans CJK SC", sans-serif;
+    font-size: 17px;
+    line-height: 1.85;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 780px; margin: 0 auto; padding: 56px 24px 120px; }
+  header.post-header {
+    margin-bottom: 28px;
+    padding-bottom: 28px;
+    border-bottom: 1px solid var(--border);
+  }
+  header.post-header .kicker {
+    font-size: 13px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--accent);
+    font-weight: 600;
+    margin-bottom: 12px;
+  }
+  header.post-header .kicker a { color: inherit; }
+  header.post-header .kicker a:hover { text-decoration: none; opacity: 0.75; }
+  h1 { font-size: 34px; line-height: 1.3; margin: 0 0 18px; letter-spacing: -0.01em; }
+  .lede { font-size: 18px; color: var(--muted); line-height: 1.8; margin: 0; }
+  h2 { font-size: 25px; line-height: 1.4; margin: 56px 0 18px; padding-top: 12px; letter-spacing: -0.01em; }
+  h3 { font-size: 19px; line-height: 1.5; margin: 34px 0 12px; color: #2b3138; }
+  h4 { font-size: 17px; line-height: 1.5; margin: 26px 0 10px; color: #2b3138; }
+  p { margin: 0 0 18px; }
+  strong { font-weight: 700; }
+  em { font-style: normal; color: var(--muted); }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol { margin: 0 0 20px; padding-left: 26px; }
+  li { margin-bottom: 9px; }
+  li > ul, li > ol { margin-top: 9px; margin-bottom: 4px; }
+  code {
+    font-family: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+    font-size: 0.88em;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    padding: 1px 5px;
+  }
+  .formula {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 8px 18px;
+    margin: 18px 0;
+    overflow-x: auto;
+  }
+  table { width: 100%; border-collapse: collapse; margin: 26px 0; font-size: 15px; line-height: 1.6; }
+  thead th {
+    background: var(--surface);
+    text-align: left;
+    font-weight: 700;
+    color: #2b3138;
+    border-bottom: 2px solid var(--border);
+    padding: 11px 13px;
+    white-space: nowrap;
+  }
+  tbody th {
+    text-align: left;
+    font-weight: 700;
+    border-bottom: 1px solid var(--border);
+    padding: 10px 13px;
+    vertical-align: top;
+  }
+  tbody td { border-bottom: 1px solid var(--border); padding: 10px 13px; vertical-align: top; }
+  tbody tr:nth-child(even) { background: #fbfcfd; }
+  tbody tr:hover { background: var(--accent-soft); }
+  .callout {
+    margin: 24px 0;
+    padding: 16px 20px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+  }
+  .callout.warn { background: var(--warn-bg); border-color: #eac54f; }
+  .callout.ok { background: var(--ok-bg); border-color: #8fd19e; }
+  .callout .label {
+    display: block;
+    font-size: 12.5px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    margin-bottom: 8px;
+    color: var(--accent);
+  }
+  .callout.warn .label { color: var(--warn); }
+  .callout.ok .label { color: var(--ok); }
+  .callout p:last-child, .callout ul:last-child { margin-bottom: 0; }
+  .toc {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 20px 24px;
+    margin: 36px 0 8px;
+    font-size: 15.5px;
+  }
+  .toc .toc-title {
+    font-size: 12.5px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 10px;
+  }
+  .toc ol { margin: 0; padding-left: 22px; }
+  .toc li { margin-bottom: 5px; }
+  @media (max-width: 640px) {
+    .wrap { padding: 36px 18px 80px; }
+    h1 { font-size: 27px; }
+    h2 { font-size: 22px; }
+    body { font-size: 16px; }
+    table { font-size: 13.5px; display: block; overflow-x: auto; white-space: nowrap; }
+    thead th, tbody td, tbody th { white-space: normal; }
+    .formula { font-size: 14px; padding: 10px 12px; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="post-header">
+  <div class="kicker"><a href="/">← shizuku-desir7e 的博客</a></div>
+  <h1>SolarRenderer: Few-Step Generative Reference Rendering 2.训练方式</h1>
+  <p class="lede">
+    核心训练哲学是“底座冻结 + 控制与加速双 LoRA 正交解耦（Decoupled Two-Stage Training）”：先用全步数 Flow Matching 教会模型“从任意几何结构渲染什么内容”，再在冻结控制能力的前提下，用改进的分布匹配蒸馏教会模型“如何用 4 步走完这段轨迹”，最后把同一套双阶段范式平移到分块因果注意力，实现 768p 实时流式渲染。
+  </p>
+</header>
+
+<nav class="toc">
+  <div class="toc-title">目录</div>
+  <ol>
+    <li><a href="#s1">训练前底层设定：三项零架构侵入改造</a></li>
+    <li><a href="#s2">四阶段权重继承链与三个精确边界</a></li>
+    <li><a href="#s3">四阶段训练全过程拆解</a></li>
+    <li><a href="#s4">四阶段超参对照总表</a></li>
+    <li><a href="#s5">最值得借鉴的两个设计细节</a></li>
+  </ol>
+</nav>
+
+<h2 id="s1">一、训练前底层设定：零架构侵入的 3 项核心改造</h2>
+
+<p>在不增设 ControlNet 旁路、不添加条件类型 Embedding 的前提下，SolarRenderer 靠以下三项设定复用 MiniMax-H3 33B <code>Ref2VA</code>（<code>transformer_ref</code>）主干。</p>
+
+<h3>1. 严格的显存解耦与单模态损失掩码</h3>
+<ul>
+  <li><strong>编码与训练分离</strong>：33B <code>Ref2VA</code> 主干全程冻结；文本编码器（Qwen3-VL）与 VisualVAE 在特征预提取后即释放显存，训练期 GPU 仅驻留视频 Transformer 与 LoRA 权重。</li>
+  <li><strong>统一媒体网格与纯视觉损失</strong>：训练片段统一为 <strong>158 帧 @ 24 fps</strong>（约 6.58 秒，符合 <code>17×9 + 5</code> 网格）、<strong>768p 分辨率</strong>（<code>1344×768</code> 或 <code>768×1344</code>）。虽然输入端保留了含 <code>overall_soundscape</code> 和 <code>non_diegetic_music</code> 的六段式长文本以对齐预训练隐空间，但损失函数<strong>仅在目标视频潜变量 Token 上计算</strong>，不训练音频流。</li>
+</ul>
+
+<h3>2. 全分辨率结构注入与目标对齐共享 3D RoPE（Target-Aligned Shared RoPE）</h3>
+<ul>
+  <li>结构视频 <code>S = (s₁, …, s_T)</code> 保持<strong>与目标视频一致的全分辨率</strong>编码（论文消融显示，全分辨率读取相比半分辨率可将结构跟随分从 <code>46.6</code> 提升至 <code>48.0</code>），直接送入 <code>Ref2VA</code> 原生的参考序列通道 <code>R(S, I)</code>。</li>
+  <li><strong>位置编码对齐</strong>：常规参考图或视频在 H3 中通常占用独立的参考位置索引，而 SolarRenderer 强制令每个结构潜变量 Token <strong>直接共享对应带噪目标视频 Token 的 3D RoPE 时空坐标 (t, h, w)</strong>（可选首帧 <code>I</code> 锚定在时间索引 0），使自注意力在每一层都能天然建立逐帧逐像素的空间对应。</li>
+</ul>
+
+<h3>3. 四种条件组合联合建模</h3>
+<p>为统一建模 <code>p_θ(V | S, I, c)</code>，训练样本按数据源质量与预设组合覆盖四种模式：</p>
+<ol>
+  <li>结构 + 首帧 + 文本</li>
+  <li>仅结构 + 文本</li>
+  <li>仅首帧 + 文本（如 WildWorld 与 OmniWorld 3A 游戏外观数据）</li>
+  <li>仅文本</li>
+</ol>
+<p>每条样本的六段式 Prompt 仅引用当前激活的参考项。</p>
+
+<h2 id="s2">二、“接力赛式”四阶段权重继承链与三个精确边界</h2>
+
+<p>传统做流式少步模型往往要从头苦训很久，SolarRenderer 设计了一条零浪费的继承链：</p>
+<ul>
+  <li><strong>控制能力线</strong>：Stage 1 双向控制（38,400 步）→（继承，DMD）→ Stage 3 因果控制（19,200 步）。</li>
+  <li><strong>加速能力线</strong>：DMAD 开源插件 →（扩秩继承）→ Stage 2 双向 4 步（800 步）→（继承，DMD）→ Stage 4 因果 4 步（1,600 步）。</li>
+</ul>
+
+<p>全程坚持双 LoRA 分离：同一个 33B 底座，想离线出最高画质就挂 Stage 1 + 2 两副眼镜；想边玩游戏边直播就换成 Stage 3 + 4 两副因果眼镜；底座一行代码都不用动。</p>
+
+<p>Stage 4 本质是引入 Stage 3 的因果，但是不训练因果控制 LoRA，以 Stage 2 的双向 4 步 LoRA 当基底训练出因果 4 步 LoRA，老师是 Stage 1 的双向多步。</p>
+
+<div class="callout ok">
+  <span class="label">一句话校准</span>
+  <p>真锁死不改的基底是 <code>W0 + Stage 3 因果控制</code>；Stage 2 的双向 4 步 LoRA 只是加速槽位的“热启动初值”（训练中会被改写），再加一个只在后台跑、训完即扔的临时 <code>Critic</code> 裁判。</p>
+</div>
+
+<h3>压成公式记忆：谁锁、谁改、谁只出场不管存盘</h3>
+
+<p><strong>学生侧</strong>（最终留下来做实时推理的那套）：</p>
+<div class="formula">
+\[
+W_{\text{student}} =
+\underbrace{W_0 + \Delta W_{\text{ctrl}}^{\text{S3}}}_{\text{真正冻结的基底}}
++
+\underbrace{\Delta W_{\text{acc}}^{\text{S2} \to \text{S4}}}_{\text{拷 S2 初值，唯一被更新}}
+\]
+</div>
+
+<p><strong>监督侧</strong>（仅训练期出场，训完即弃）：</p>
+<ul>
+  <li><strong>真老师</strong>：<code>W_teacher = W_0 + ΔW_ctrl^{S1}</code>（全程冻结，双向全视野）</li>
+  <li><strong>动态裁判</strong>：<code>W_critic = W_teacher + ΔW_fake</code>（临时 <code>r = 128</code> LoRA，按 5:1 追着学生分布更新，用于算出 <code>s_fake − s_teacher</code>）</li>
+</ul>
+
+<h3>三个最容易混淆的精确边界</h3>
+
+<ol>
+  <li><strong>“热启动初值”不是“冻结基底”</strong>：Stage 4 拷贝了 Stage 2 的权重放进 <code>ΔW_acc</code> 槽位，随后梯度会<strong>直接把它改写成</strong>适应因果掩码的 Stage 4 加速 LoRA（当然不会覆写磁盘上原来的 Stage 2 文件）。</li>
+  <li><strong>从 Stage 3 引入的不只是权重，还有“自回归因果运行态”</strong>：除了冻结 <code>ΔW_ctrl^{S3}</code>，前向传播同时挂上<strong>块级因果掩码（每块 ≤5 潜帧 / 17 像素帧）</strong>，且学生按 4 步<strong>自回归 Rollout</strong> 吃自己生成出来的历史 KV Cache（彻底摆脱 Stage 3 的真实原片 Teacher Forcing）。</li>
+  <li><strong>“Stage 1 双向多步老师”训练时不真跑 50 步采样</strong>：它只是借用“对应多步满血质量的 Stage 1 模型”，对学生刚画出来并重加噪的样本 <code>z̃_t</code> <strong>各做 1 次有结构 S 和 1 次无结构 S 的单步前向预测</strong>（做 <code>w = 1.5</code> 结构外推）来给出修正方向。</li>
+</ol>
+
+<p>这套“蒙眼学生 + 全视野双向老师”的跨视野组合虽然省去了重训因果老师的步骤，但也留下了一个结构性折中：老师在给当前块打分时能看到未来帧，学生看不到，后期才衍生出改用“视野匹配老师”或新蒸馏目标（如 <code>Causal Forcing</code>、<code>AnyFlow 2.0</code>）的迭代方向。</p>
+
+<h2 id="s3">三、四阶段训练全过程拆解</h2>
+
+<p>整个训练管线包含<strong>双向离线渲染（Stage 1 → Stage 2）</strong>与<strong>分块因果流式渲染（Stage 3 → Stage 4）</strong>两组对称的二阶段流程。</p>
+
+<h3>Stage 1：双向结构控制适应（<code>control_lora.yaml</code>）</h3>
+<ul>
+  <li><strong>参数注入</strong>：在冻结底座 <code>W_0</code> 每一个 Transformer Block 的 <strong>Attention 与 FFN 投影层</strong>注入 <strong>Rank r = 384</strong> 的控制适配器 <code>φ</code>：
+    <div class="formula">
+    \[
+    W = W_0 + \Delta W_{\mathrm{ctrl}}, \qquad
+    \Delta W_{\mathrm{ctrl}} = \frac{\alpha}{r} B A
+    \]
+    </div>
+  </li>
+  <li><strong>训练目标</strong>：沿用底座原生的双向 Flow Matching 目标（下式按原论文噪声指向符号书写，代码内与 H3 调度器符号约定对齐）：
+    <div class="formula">
+    \[
+    z_t = (1 - t)z_0 + t\epsilon, \qquad
+    \mathcal{L}_{\mathrm{FM}} =
+    \mathbb{E}_{z_0, \epsilon, t, c, S, I}
+    \left\Vert
+    f_{\theta_0, \phi}\big(z_t, t, c, R(S, I)\big) - (\epsilon - z_0)
+    \right\Vert_2^2
+    \]
+    </div>
+  </li>
+  <li><strong>收敛设定</strong>：使用 AdamW（学习率 <code>10⁻⁴</code>）、全局 Batch Size 为 <code>4</code>，在 8 卡上训练 <strong>38,400 步</strong>。此阶段模型在多步采样下具备精细的跨结构泛化渲染能力（推理提速前的全步数基准）。</li>
+</ul>
+
+<h3>Stage 2：结构引导的双向 4 步 DMD 蒸馏（<code>structure_guided_4step.yaml</code>）</h3>
+
+<p>论文实验发现，若直接将社区现成的基座 4 步加速插件（如 <code>DMAD</code>、<code>LongLive-Plug</code> 或 <code>FastH3</code>）免训练叠加到 Stage 1 的 <code>ΔW_ctrl</code> 上，由于加速插件从未见过结构控制分布，会出现明显的结构漂移与画质劣化。为此 Stage 2 设计了两项针对性机制。</p>
+
+<h4>1. 双 LoRA 加法解耦与 128 → 384 零填充扩秩热启动</h4>
+<ul>
+  <li>组合权重写为 <code>W = W_0 + ΔW_ctrl + ΔW_acc</code>。训练期<strong>同时冻结 <code>W_0</code> 与 <code>ΔW_ctrl</code>（<code>φ</code>）</strong>，仅更新 4 步加速 LoRA <code>ΔW_acc</code>（<code>ψ</code>），从根本上防止少步蒸馏洗掉 Stage 1 学到的多源结构映射。</li>
+  <li><strong>扩秩初始化</strong>：将 <code>ΔW_acc</code> 同样设为 <strong>Rank 384</strong>，其中<strong>前 128 个秩直接加载开源 <code>DMAD</code> 预训练好的 MiniMax-H3 四步 LoRA 权重</strong>，<strong>剩余 256 个秩初始化为零更新（Zero Update）</strong>。这样训练第 0 步就已经是一个能正常出图的 4 步模型，新增的 256 秩专门用来吸收结构控制带来的轨迹曲率变化。</li>
+</ul>
+
+<h4>2. 单路结构外推 DMD（Structure-Guided Distribution Matching）</h4>
+<ul>
+  <li>学生生成器 <code>G_{φ,ψ}</code> 生成样本并重加噪至 <code>z̃_t</code>，利用伪分布得分网络 <code>s_fake</code>（独立训练的 <strong>Rank 128 LoRA</strong>，在 Teacher 基础上初始化，<strong>每更新 1 次生成器对应更新 5 次 Fake-Score 网络</strong>）与冻结 Teacher <code>s_teacher</code> 的得分差回传梯度：
+    <div class="formula">
+    \[
+    \nabla_\psi \mathcal{L}_{\mathrm{DMD}} \propto
+    \mathbb{E}\left[
+    \left(\frac{\partial G_{\phi,\psi}}{\partial \psi}\right)^\top
+    w(t)
+    \Big(
+    s_{\mathrm{fake}}(\tilde{z}_t, t, \mathcal{C})
+    -
+    s_{\mathrm{teacher}}(\tilde{z}_t, t, \mathcal{C})
+    \Big)
+    \right]
+    \]
+    </div>
+  </li>
+  <li><strong>仅针对结构条件 S 的 Teacher 外推</strong>：由于 H3 底座本身已完成文本与常规参考的 CFG 蒸馏，Stage 2 <strong>不对文本 <code>c</code> 或首帧 <code>I</code> 做无条件丢弃</strong>，而是构造一个仅丢弃结构视频 <code>S</code>、保留首帧与文本的对照条件 <code>C_∅ = (c, R(∅, I))</code>，对冻结 Teacher（<code>W_0 + ΔW_ctrl</code>）预测的干净潜变量做尺度为 <code>w = 1.5</code> 的结构引导外推：
+    <div class="formula">
+    \[
+    \hat{z}_0^{\,w} =
+    \hat{z}_0(\mathcal{C}) +
+    (w - 1)\Big(\hat{z}_0(\mathcal{C}) - \hat{z}_0(\mathcal{C}_\varnothing)\Big),
+    \qquad w = 1.5
+    \]
+    </div>
+  </li>
+  <li>得益于 <code>DMAD</code> 热启动，仅需运行 <strong>800 次生成器迭代</strong>（全局 Batch Size 为 <code>4</code>，每次生成器更新仅比常规 DMD 多 1 次不含 S 的 Teacher 前向），即可实现 <strong>4 步采样</strong>（较全步数提速约 <strong>12.3 倍</strong>）且结构与画质几乎不掉点。</li>
+</ul>
+
+<h3>Stage 3：分块因果控制适应（<code>causal_control_lora.yaml</code>）</h3>
+<ul>
+  <li><strong>流式分块掩码</strong>：为支持实时交互式逐块生成，将 158 帧视频切分为每块最多 <strong>5 个潜变量帧（Latent Frames）</strong>的序列块。修改自注意力掩码为 Block-Causal 模式，使当前块仅能看到全局文本 <code>c</code>、首帧 <code>I</code>、当前块及历史窗口的几何结构与历史视觉上下文，无法偷看未来帧。</li>
+  <li><strong>训练设定</strong>：直接以 <strong>Stage 1 训满 38,400 步的双向控制 LoRA（Rank 384）热启动</strong>，采用 <strong>Teacher Forcing</strong> 配合 Flow Matching 目标，在全局 Batch Size 为 <code>2</code>、AdamW 学习率降至 <code>3 × 10⁻⁵</code> 的配置下微调 <strong>19,200 步</strong>。</li>
+</ul>
+
+<h3>Stage 4：分块因果 4 步自回归蒸馏（<code>causal_structure_guided_4step.yaml</code>）</h3>
+<ul>
+  <li><strong>消除自回归曝光偏差</strong>：Stage 3 的 Teacher Forcing 在长时流式推理时容易因历史生成误差累积而退化。Stage 4 冻结 <code>W_0</code> 与 Stage 3 的因果控制 LoRA，加载 <strong>Stage 2 的双向 4 步 LoRA（Rank 384）作为因果加速 LoRA 初值</strong>。</li>
+  <li><strong>跨架构蒸馏设定</strong>：让学生模型在分块因果掩码下按 4 步自回归滚动生成轨迹（On-policy Rollout），而监督端的 Teacher 依然使用<strong>具备全局视野的 Stage 1 双向控制模型</strong>（配合结构引导 DMD）。由于单样本自回归打包序列极长，该阶段将全局 Batch Size 设为 <code>1</code>，在 8 卡上开满序列并行（<code>SP = 8</code>）训练 <strong>1,600 次迭代</strong>，最终实现单卡 768p 实时流式渲染。</li>
+</ul>
+
+<h2 id="s4">四、四阶段训练配方超参对照总表</h2>
+
+<p>以下配方整理自原论文附录 <code>A.1 Implementation Details</code> 与开源仓库 <code>Junchao-cs/SolarWM</code> 的训练文档（官方基准环境为 Python 3.10、PyTorch 2.8.0 + CUDA 12.8、单节点 8 卡且每卡显存水位约 140 GB，不同显卡型号与序列并行配置下吞吐与显存会有差异）。</p>
+
+<table>
+  <thead>
+    <tr>
+      <th>配置项</th>
+      <th>Stage 1：双向控制</th>
+      <th>Stage 2：双向 4 步蒸馏</th>
+      <th>Stage 3：因果控制</th>
+      <th>Stage 4：因果 4 步蒸馏</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <th scope="row">对应开源配置文件</th>
+      <td><code>control_lora.yaml</code></td>
+      <td><code>structure_guided_4step.yaml</code></td>
+      <td><code>causal_control_lora.yaml</code></td>
+      <td><code>causal_structure_guided_4step.yaml</code></td>
+    </tr>
+    <tr>
+      <th scope="row">冻结权重</th>
+      <td>H3 <code>Ref2VA</code> 33B (<code>W_0</code>)</td>
+      <td><code>W_0</code> + Stage 1 <code>ΔW_ctrl</code></td>
+      <td>H3 <code>Ref2VA</code> 33B (<code>W_0</code>)</td>
+      <td><code>W_0</code> + Stage 3 因果 <code>ΔW_ctrl</code></td>
+    </tr>
+    <tr>
+      <th scope="row">可训练模块与 Rank</th>
+      <td>控制 LoRA <code>φ</code>：<strong>Rank 384</strong><br>（全层 Attn + FFN）</td>
+      <td>加速 LoRA <code>ψ</code>：<strong>Rank 384</strong><br>Fake-Score Critic：<strong>Rank 128</strong></td>
+      <td>因果控制 LoRA：<strong>Rank 384</strong><br>（全层 Attn + FFN）</td>
+      <td>因果加速 LoRA：<strong>Rank 384</strong><br>+ Fake-Score Critic（<strong>Rank 128</strong>）</td>
+    </tr>
+    <tr>
+      <th scope="row">权重初始化来源</th>
+      <td>标准 LoRA 零更新初始化</td>
+      <td><code>ψ</code> 前 128 秩取自 <code>DMAD</code>，后 256 秩置零；Critic 取自 Teacher</td>
+      <td>Stage 1 第 <code>38,400</code> 步权重</td>
+      <td>Stage 2 双向 4 步 LoRA 权重</td>
+    </tr>
+    <tr>
+      <th scope="row">核心损失 / 引导设定</th>
+      <td>标准双向 Flow Matching</td>
+      <td>结构外推 DMD（<code>w = 1.5</code>，仅 Drop 结构 S）；Critic:Gen = <code>5:1</code></td>
+      <td>分块（<code>≤ 5</code> 潜帧）Teacher Forcing FM</td>
+      <td>自回归 Rollout 结构引导 DMD（双向 Stage 1 作 Teacher）</td>
+    </tr>
+    <tr>
+      <th scope="row">训练步数 / 迭代数</th>
+      <td><strong>38,400 步</strong></td>
+      <td><strong>800 次生成器迭代</strong><br>（含 4,000 次 Critic 更新）</td>
+      <td><strong>19,200 步</strong></td>
+      <td><strong>1,600 次生成器迭代</strong></td>
+    </tr>
+    <tr>
+      <th scope="row">全局 Batch Size</th>
+      <td><code>4</code></td>
+      <td><code>4</code></td>
+      <td><code>2</code></td>
+      <td><code>1</code>（开启 8 卡序列并行 <code>SP = 8</code>）</td>
+    </tr>
+    <tr>
+      <th scope="row">优化器与学习率</th>
+      <td>AdamW，<code>1e-4</code></td>
+      <td>AdamW，<code>2e-6</code>（Critic 通常配 <code>1e-5</code>，具体字段可核对 YAML）</td>
+      <td>AdamW，<code>3e-5</code></td>
+      <td>AdamW（沿用 DMD 低学习率区间）</td>
+    </tr>
+  </tbody>
+</table>
+
+<h2 id="s5">五、这套配方里最值得借鉴的 2 个设计细节</h2>
+
+<p>对照你正在推进的 MiniMax-H3 四步模型直接适配课题，SolarRenderer 的配方有两个很值得写进你论文讨论或方法对比的细节。</p>
+
+<h3>1. “部分条件外推（Partial-Condition Extrapolation）”避开了底座内置 CFG 冲突</h3>
+<p>在已经做过文本 CFG 蒸馏的 MiniMax-H3 上，Stage 2 计算 Teacher 引导时<strong>保持文本 <code>c</code> 与首帧 <code>I</code> 不变，只单独遮蔽新增的结构条件 <code>S</code></strong>（式 6）。这意味着如果模型引入了某项原底座未充分蒸馏的新条件，引导修正只需瞄准“新增条件与原分布的差值”，而不必把文本无条件分支重新掀开。</p>
+
+<h3>2. “冻结基座加速秩 + 零初始化扩容秩”的混合参数化</h3>
+<p>它把开源 4 步 LoRA 塞进前 128 秩、在旁边并联 256 个零初始化秩的设计，实质上证明了<strong>“4 步基础积分轨迹（128 秩）”与“下游新条件引起的轨迹修正残差（256 秩）”在低秩子空间上是可加分解的</strong>——只不过 SolarRenderer 用昂贵的 <code>5:1</code> Critic-Generator 二阶段 DMD 去求解这 256 秩残差，而你的研究目标恰恰是用单阶段函数可行域投影（<code>QP-AV</code> / <code>VC-CFG</code>）+ <code>4.35 NFE</code> 异构 KV 音频精修，在不跑二阶段对抗蒸馏的前提下直接解出这个少步修正增量。</p>
+
+</div>
+</body>
+</html>

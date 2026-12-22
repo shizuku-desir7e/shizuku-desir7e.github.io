@@ -201,7 +201,7 @@
 <p>传统做流式少步模型往往要从头苦训很久，SolarRenderer 设计了一条零浪费的继承链：</p>
 <ul>
   <li><strong>控制能力线</strong>：Stage 1 双向控制（38,400 步）→（继承，DMD）→ Stage 3 因果控制（19,200 步）。</li>
-  <li><strong>加速能力线</strong>：DMAD 开源插件 →（扩秩继承）→ Stage 2 双向 4 步（800 步）→（继承，DMD）→ Stage 4 因果 4 步（1,600 步）。</li>
+  <li><strong>加速能力线</strong>：DMAD 开源插件 →（扩秩继承）→ Stage 2 双向 4 步（800 次迭代，即 800 次 fake-score 更新、160 次生成器更新）→（继承，DMD）→ Stage 4 因果 4 步（1,600 步）。</li>
 </ul>
 
 <p>全程坚持双 LoRA 分离：同一个 33B 底座，想离线出最高画质就挂 Stage 1 + 2 两副眼镜；想边玩游戏边直播就换成 Stage 3 + 4 两副因果眼镜；底座一行代码都不用动。</p>
@@ -308,7 +308,7 @@ W_{\text{student}} =
     \]
     </div>
   </li>
-  <li>得益于 <code>DMAD</code> 热启动，仅需运行 <strong>800 次生成器迭代</strong>（全局 Batch Size 为 <code>4</code>，每次生成器更新仅比常规 DMD 多 1 次不含 S 的 Teacher 前向），即可实现 <strong>4 步采样</strong>（较全步数提速约 <strong>12.3 倍</strong>）且结构与画质几乎不掉点。</li>
+  <li>得益于 <code>DMAD</code> 热启动，仅需运行 <strong>800 次迭代</strong>——按论文原文是 “run 800 iterations, each one fake-score update”，即每次迭代更新一次 fake-score 模型；生成器每 5 次 fake-score 更新才更新 1 次，合计约 <strong>160 次生成器更新</strong>（全局 Batch Size 为 <code>4</code>，每次生成器更新仅比常规 DMD 多 1 次不含 S 的 Teacher 前向），即可实现 <strong>4 步采样</strong>（较全步数提速约 <strong>12.3 倍</strong>）且结构与画质几乎不掉点。</li>
 </ul>
 
 <h3>Stage 3：分块因果控制适应（<code>causal_control_lora.yaml</code>）</h3>
@@ -376,7 +376,7 @@ W_{\text{student}} =
     <tr>
       <th scope="row">训练步数 / 迭代数</th>
       <td><strong>38,400 步</strong></td>
-      <td><strong>800 次生成器迭代</strong><br>（含 4,000 次 Critic 更新）</td>
+      <td><strong>800 次迭代</strong>（每次一次 fake-score 更新）<br>生成器每 5 次更新 1 次，约 <strong>160 次生成器更新</strong></td>
       <td><strong>19,200 步</strong></td>
       <td><strong>1,600 次生成器迭代</strong></td>
     </tr>
@@ -390,7 +390,7 @@ W_{\text{student}} =
     <tr>
       <th scope="row">优化器与学习率</th>
       <td>AdamW，<code>1e-4</code></td>
-      <td>AdamW，<code>2e-6</code>（Critic 通常配 <code>1e-5</code>，具体字段可核对 YAML）</td>
+      <td>AdamW，生成器 <code>1e-5</code>，fake-score（Critic）<code>2e-6</code>（论文附录明确归属；具体字段可核对 YAML）</td>
       <td>AdamW，<code>3e-5</code></td>
       <td>AdamW（沿用 DMD 低学习率区间）</td>
     </tr>

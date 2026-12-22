@@ -1,0 +1,916 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="MiniMax-H3 视频去蒸馏与反 CFG 全景科普：底座为何是 CFG 蒸馏态、A/B/C 三类反 CFG、四条技术路线、推理端三方案对比、Guidance Loss 实测、风险地图与 4 步音视频深水区。">
+<title>MiniMax-H3 反 CFG / 去蒸馏全景：四条路线、三类分层与风险地图</title>
+<script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+<style>
+  :root {
+    --text: #1f2328;
+    --muted: #59636e;
+    --bg: #ffffff;
+    --surface: #f6f8fa;
+    --border: #d1d9e0;
+    --accent: #0969da;
+    --accent-soft: #ddf4ff;
+    --warn: #9a6700;
+    --warn-bg: #fff8c5;
+    --ok: #1a7f37;
+    --ok-bg: #dafbe1;
+    --code-bg: #1f2328;
+    --code-text: #e6edf3;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+                 "Hiragino Sans GB", "Microsoft YaHei", "Source Han Sans SC",
+                 "Noto Sans CJK SC", sans-serif;
+    font-size: 17px;
+    line-height: 1.85;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 780px; margin: 0 auto; padding: 56px 24px 120px; }
+  header.post-header { margin-bottom: 28px; padding-bottom: 28px; border-bottom: 1px solid var(--border); }
+  header.post-header .kicker { font-size: 13px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent); font-weight: 600; margin-bottom: 12px; }
+  header.post-header .kicker a { color: inherit; }
+  header.post-header .kicker a:hover { text-decoration: none; opacity: 0.75; }
+  h1 { font-size: 34px; line-height: 1.3; margin: 0 0 18px; letter-spacing: -0.01em; }
+  .lede { font-size: 18px; color: var(--muted); line-height: 1.8; margin: 0; }
+  h2 { font-size: 25px; line-height: 1.4; margin: 56px 0 18px; padding-top: 12px; letter-spacing: -0.01em; }
+  h3 { font-size: 19px; line-height: 1.5; margin: 34px 0 12px; color: #2b3138; }
+  h4 { font-size: 17px; line-height: 1.5; margin: 26px 0 10px; color: #2b3138; }
+  p { margin: 0 0 18px; }
+  strong { font-weight: 700; }
+  em { font-style: normal; color: var(--muted); }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol { margin: 0 0 20px; padding-left: 26px; }
+  li { margin-bottom: 9px; }
+  li > ul, li > ol { margin-top: 9px; margin-bottom: 4px; }
+  code { font-family: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace; font-size: 0.88em; background: var(--surface); border: 1px solid var(--border); border-radius: 5px; padding: 1px 5px; }
+  pre { background: var(--code-bg); color: var(--code-text); padding: 18px 20px; border-radius: 10px; overflow-x: auto; font-size: 14px; line-height: 1.65; margin: 18px 0 22px; }
+  pre code { background: none; border: none; padding: 0; color: inherit; font-size: inherit; }
+  .formula { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 8px 18px; margin: 18px 0; overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; margin: 26px 0; font-size: 15px; line-height: 1.6; }
+  thead th { background: var(--surface); text-align: left; font-weight: 700; color: #2b3138; border-bottom: 2px solid var(--border); padding: 11px 13px; white-space: nowrap; }
+  tbody th { text-align: left; font-weight: 700; border-bottom: 1px solid var(--border); padding: 10px 13px; vertical-align: top; }
+  tbody td { border-bottom: 1px solid var(--border); padding: 10px 13px; vertical-align: top; }
+  tbody tr:nth-child(even) { background: #fbfcfd; }
+  tbody tr:hover { background: var(--accent-soft); }
+  blockquote { margin: 20px 0; padding: 12px 20px; border-left: 4px solid var(--border); background: var(--surface); color: var(--muted); border-radius: 0 8px 8px 0; }
+  blockquote p { margin: 0 0 10px; }
+  blockquote p:last-child { margin-bottom: 0; }
+  .callout { margin: 24px 0; padding: 16px 20px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface); }
+  .callout.warn { background: var(--warn-bg); border-color: #eac54f; }
+  .callout.ok { background: var(--ok-bg); border-color: #8fd19e; }
+  .callout .label { display: block; font-size: 12.5px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; margin-bottom: 8px; color: var(--accent); }
+  .callout.warn .label { color: var(--warn); }
+  .callout.ok .label { color: var(--ok); }
+  .callout p:last-child, .callout ul:last-child { margin-bottom: 0; }
+  .toc { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 20px 24px; margin: 36px 0 8px; font-size: 15.5px; }
+  .toc .toc-title { font-size: 12.5px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); margin-bottom: 10px; }
+  .toc ol { margin: 0; padding-left: 22px; }
+  .toc li { margin-bottom: 5px; }
+  .table-scroll { overflow-x: auto; }
+  @media (max-width: 640px) {
+    .wrap { padding: 36px 18px 80px; }
+    h1 { font-size: 27px; }
+    h2 { font-size: 22px; }
+    body { font-size: 16px; }
+    table { font-size: 13.5px; display: block; overflow-x: auto; white-space: nowrap; }
+    thead th, tbody td, tbody th { white-space: normal; }
+    .formula { font-size: 14px; padding: 10px 12px; }
+    pre { font-size: 12px; padding: 14px; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="post-header">
+  <div class="kicker"><a href="/">← shizuku-desir7e 的博客</a></div>
+  <h1>MiniMax-H3 反 CFG / 去蒸馏全景：四条路线、三类分层与风险地图</h1>
+  <p class="lede">
+    一场围绕 MiniMax-H3 视频微调的追问沉淀：从“底座为什么是 CFG 蒸馏态、长训练为什么会糊”出发，讲清“反 CFG”这个词在社区里其实指三层完全不同的事，再把推理端、训练端、权重端能用的工具逐层摊开，最后落到去蒸馏会炸在哪、4 步音视频联合为什么至今没人走通。
+  </p>
+</header>
+
+<nav class="toc">
+  <div class="toc-title">目录</div>
+  <ol>
+    <li><a href="#s1">问题的起点：底座就是 CFG 蒸馏态</a></li>
+    <li><a href="#s2">先分清三层“反 CFG”，再谈四条路线</a></li>
+    <li><a href="#s3">A 类：推理端把 CFG 找回来（不改权重）</a></li>
+    <li><a href="#s4">B 类：训练端保蒸馏与 Guidance Loss 实测</a></li>
+    <li><a href="#s5">C 类：权重端去蒸馏的四条路线</a></li>
+    <li><a href="#s6">视频侧的真实资产地图</a></li>
+    <li><a href="#s7">成功案例为什么是 0 个</a></li>
+    <li><a href="#s8">风险地图：C 类会炸在哪五层</a></li>
+    <li><a href="#s9">深水区：4 步音视频联合为何未被破解</a></li>
+    <li><a href="#s10">收口与延伸问题</a></li>
+  </ol>
+</nav>
+
+<div class="callout warn">
+  <span class="label">阅读约定</span>
+  <p>本文整理自多次追问的对话沉淀，按前因后果重排、合并了重复段落，但保留了全部信息点。文中凡涉及社区工具状态、PR / issue 进度、模型卡原话、第三方实测数字（如 musubi-tuner 的 46% / 3%、ReDiverse 的 2.92× / 0.37 等），均为源笔记转述，<strong>我未独立核实</strong>；源笔记自己标注的证据等级（“高 / 中低”“本次未核到独立源码页”）原样保留。能自洽验算的算术我已复核，逐条见文末。</p>
+</div>
+
+<h2 id="s1">一、问题的起点：底座就是 CFG 蒸馏态</h2>
+
+<p>只谈视频生成（FL2VA / Ref2VA）。一切的根源是一个事实：<strong>MiniMax 官方发布的就是 CFG 蒸馏后的权重。</strong></p>
+
+<blockquote>
+  <p>每个 checkpoint 均采用针对具体任务进行 <strong>CFG Distillation</strong> 的 Omni Transformer 权重。</p>
+</blockquote>
+
+<p>官方发布的是两个任务检查点：<strong>FL2VA</strong>（首尾帧 / 文生）和 <strong>Ref2VA</strong>（图像 / 视频 / 音频参考），共享 text encoder + Visual VAE + Audio VAE。<strong>没有非蒸馏版本放出</strong>——后面所有讨论都从这里派生。</p>
+
+<p>模型规格：33B 全量 / 20B pruned，视频 + 音频打包在同一条序列里过 50 个共享 block，无 cross-attention，guidance 字段直接写 <code>"none"</code>，单步单前向。</p>
+
+<p>这就带来那个熟悉的痛点：在这个底座上做 SFT，短训练还行，长训练就开始“画面发灰、色彩漂白、越训越糊”。源笔记给的边界是——<strong>超过 5000 步开始糊，10000 步必糊</strong>。原因是底座已经被蒸馏成“单一 cfg=1 的窄定点”，你继续在它上面拟合，等于把这个窄分布压得更窄。</p>
+
+<p>于是问题变成：怎么把“被压窄的分布”重新找回来？社区把所有尝试粗略分成三层，方向完全不同。</p>
+
+<h2 id="s2">二、先分清三层“反 CFG”，再谈四条路线</h2>
+
+<p>社区里叫“反 CFG”的工作分成三类，方向完全不一样。前几轮一直纠结的“去蒸馏 adapter”只是其中一小块；实际上<strong>推理端反 CFG 的工作已经不少了</strong>，只是没走到“训出成品权重”那一步。</p>
+
+<div class="table-scroll">
+<table>
+  <thead>
+    <tr><th>类别</th><th>干什么</th><th>是否改权重</th><th>H3 视频侧进展</th></tr>
+  </thead>
+  <tbody>
+    <tr><th>A. 推理端恢复真 CFG / 负向引导</th><td>在采样器里把正负双前向、负 prompt 接回来</td><td>❌ 不改</td><td>✅ 有多个 PR / 节点，能跑</td></tr>
+    <tr><th>B. 训练端 CFG-aware / 保蒸馏</th><td>训练时模拟 CFG 地形，推理仍 cfg=1</td><td>挂 adapter，推理摘</td><td>✅ 官方 + 第三方都有</td></tr>
+    <tr><th>C. 权重端去蒸馏（真·反 CFG）</th><td>merge 进基座，推理走真 CFG 双前向</td><td>✅ 改权重</td><td>❌ 视频侧 0 个</td></tr>
+  </tbody>
+</table>
+</div>
+
+<p>前几轮聊的“去蒸馏 adapter”是 C 类。<strong>A 类其实一直有人在做</strong>，只是不叫“去蒸馏”，叫“negative prompt 恢复 / NAG / dynamic guidance”。</p>
+
+<p>把“成熟度”单独列出来，会更清楚哪一层是真的空白：</p>
+
+<div class="table-scroll">
+<table>
+  <thead>
+    <tr><th>层</th><th>状态</th><th>成熟度</th></tr>
+  </thead>
+  <tbody>
+    <tr><th>A. 推理端真 CFG / 负向引导</th><td>✅ 3+ 个实现，ComfyUI 可装</td><td>能用，但贵且 OOD 风险</td></tr>
+    <tr><th>B. 训练端 CFG-aware 保蒸馏</th><td>✅ 官方 + 第三方齐全</td><td>成熟，是主流</td></tr>
+    <tr><th>C. 视频侧权重去蒸馏</th><td>❌ 0 个成品</td><td>空白</td></tr>
+    <tr><th>C. 图像侧权重去蒸馏</th><td>✅ CircleStone 1 个</td><td>图像可用，视频未验证</td></tr>
+  </tbody>
+</table>
+</div>
+
+<p>而在 C 类“自己动手”这条线里，又可以从轻到重排出<strong>四条路线</strong>：</p>
+
+<div class="table-scroll">
+<table>
+  <thead>
+    <tr><th>路线</th><th>一句话</th><th>谁做反蒸馏</th><th>推理形态</th><th>成本</th></tr>
+  </thead>
+  <tbody>
+    <tr><th>基线：保蒸馏（DeCFG）</th><td>训练时借宽分布，训完还回去</td><td>官方 TrainingAdapter</td><td>6/8 步，cfg=1</td><td>最低</td></tr>
+    <tr><th>路 1：挂现成 undistill adapter</th><td>买别人的答案</td><td>社区</td><td>20 步，真 CFG 3~5</td><td>低（视频无，图像有）</td></tr>
+    <tr><th>路 2：自己训 undistill adapter</th><td>自己做答案（含 (c) 数据近似）</td><td>你自己</td><td>20 步，真 CFG 3~5</td><td>中高</td></tr>
+    <tr><th>路 3：DMD2 重蒸</th><td>摊开后再压回少步</td><td>你自己</td><td>6/8 步，cfg=1</td><td>最高</td></tr>
+  </tbody>
+</table>
+</div>
+
+<p><em>说明：后文各路线例子中的场景，是按“几千条 480p 真人视频、10000 步撞墙”这一处境构造的示意方案，配置参数取自已确认的参数体系；社区具体权重是否存在，在路 1 处单独标注。</em></p>
+
+<div class="callout ok">
+  <span class="label">一句话记住</span>
+  <p>基线是补丁，路 1 / 路 2 是换地基，路 3 是换完地基再重新浇筑。补丁在短训练里性价比最高；长训练一定漏，漏了就别修补丁，直接换地基；只有产品强制少步时，才需要路 3 把地基重新浇一遍。</p>
+</div>
+
+<h2 id="s3">三、A 类：推理端把 CFG 找回来（不改权重）</h2>
+
+<p>这一支最活跃，也最容易被误解成“去蒸馏”。它是<strong>不训权重、纯推理侧把 CFG 行为找回来</strong>：三个实现都在活跃维护，ComfyUI 里能直接装。缺点是每次推理都双前向、算力翻倍；而且底座本身是蒸馏态，硬套 CFG 容易 OOD。</p>
+
+<h3>1. WanGP 的 H3 NAG PR（Gunther-Schulz）</h3>
+
+<p>把 <strong>Normalized Attention Guidance</strong> 接进 H3——原论文就是给少步 / 蒸馏模型恢复负向引导用的 training-free 方法。</p>
+
+<ul>
+  <li>H3 是单流 packed 序列，负向分支需要把 negative caption 塞进<strong>每个 block 的 K/V</strong>；</li>
+  <li>每个 block <strong>跑两遍</strong>：先用 negative caption 过一遍拿 attention，再用自己的输入过一遍并对照前者做 guided；</li>
+  <li>November 12 那版重构后不再 patch attention seam，改成 block 级双前向；</li>
+  <li>FL2VA Pruned 8 步实测能出片。</li>
+</ul>
+
+<p><strong>性质</strong>：推理时补丁，<strong>不改权重</strong>。等于给蒸馏模型外挂一个“伪 CFG”。</p>
+
+<h3>2. T8mars Dynamic CFGGuider（ComfyUI 节点）</h3>
+
+<p><code>MiniMaxH3DynamicCFGGuiderT8Advanced</code> 三种模式：</p>
+
+<ul>
+  <li><code>passthrough_basic</code>：默认，等同 BasicGuider，什么都不做；</li>
+  <li><code>single_condition_gain_exp</code>：单条件上加 sigma 相关的 gain，<strong>不是真 CFG</strong>，便宜；</li>
+  <li><code>true_cfg_exp</code>：<strong>真正的双分支 CFG</strong>，需要 <code>accept_true_cfg_cost=true</code> 才放行。</li>
+</ul>
+
+<p>设计上很诚实——把“你确定要付双倍算力吗”做成显式开关，因为 33B 联合音视频 transformer 双前向太贵。</p>
+
+<h3>3. DHan-H3 Guider（ComfyUI 节点）</h3>
+
+<p>一个“智能路由”节点：</p>
+
+<ul>
+  <li>负向接线 + 非空文本 → 自动切 <code>CFGGuider</code>；</li>
+  <li>否则 → <code>BasicGuider</code>（跳过无向分支）。</li>
+</ul>
+
+<p>作者原话点破了蒸馏模型的经典陷阱：</p>
+
+<blockquote>
+  <p>On distilled checkpoints, "CFG 7 and a page of quality tags" is the habit that ruins outputs</p>
+</blockquote>
+
+<p>默认 cfg=2.0，不是 SDXL 那种 7 的量级。</p>
+
+<h3>三方核心对比</h3>
+
+<p>先说一个纠偏：这三个不是同一类东西——WanGP NAG 是 <strong>Python 分支补丁</strong>、T8 DynamicGuider 是 <strong>ComfyUI 自定义节点包</strong>、DHan-H3 Guider 是 <strong>ComfyUI 节点</strong>（本次检索没命中独立仓库页，下面标了证据等级）。混在一张表里比，得先分清形态。</p>
+
+<div class="table-scroll">
+<table>
+  <thead>
+    <tr><th>维度</th><th>WanGP NAG（Gunther-Schulz）</th><th>T8 DynamicCFGGuider（T8mars）</th><th>DHan-H3 Guider</th></tr>
+  </thead>
+  <tbody>
+    <tr><th>形态</th><td>WanGP 引擎分支补丁（Python）</td><td>ComfyUI custom node</td><td>ComfyUI 节点</td></tr>
+    <tr><th>安装</th><td>拉 WanGP <code>feat/h3-nag</code> 分支</td><td><code>git clone T8mars/comfyui-minimax-h3-audio-T8</code> 到 <code>custom_nodes</code>，重启</td><td>装对应 ComfyUI 节点包（本次未核到独立仓库页，以实际发布为准）</td></tr>
+    <tr><th>强制依赖</th><td>WanGP 运行环境</td><td>无强制 pip 依赖</td><td>—</td></tr>
+    <tr><th>默认行为</th><td>显式开启才生效</td><td><code>passthrough_basic</code> = BasicGuider，什么都不做</td><td>有负向接线 + 非空文本才切 CFGGuider，否则 BasicGuider</td></tr>
+    <tr><th>三种模式</th><td>只有 NAG 一种</td><td><code>passthrough_basic</code> / <code>single_condition_gain_exp</code> / <code>true_cfg_exp</code></td><td>二选一路由（Basic vs CFG）</td></tr>
+    <tr><th>是否真双前向</th><td>✅ block 级跑两遍（负分支先过 K/V，再过自己输入）</td><td>✅ 仅 <code>true_cfg_exp</code> 且需 <code>accept_true_cfg_cost=true</code> 才放行</td><td>✅ 走标准 CFGGuider 双分支</td></tr>
+    <tr><th>算力开销</th><td>每个 block ×2（≈2× NFE）</td><td>默认 0（passthrough）；<code>single_condition_gain</code> 便宜；<code>true_cfg_exp</code> 2× NFE</td><td>双分支时 2× NFE</td></tr>
+    <tr><th>关键参数</th><td><code>scale</code> / <code>tau</code> / <code>alpha</code> / <code>context</code>；实测 NAG Scale 4 可用</td><td><code>early_scale</code> / <code>late_scale</code> / <code>start_progress</code> / <code>end_progress</code> / <code>curve</code> / <code>shift_video</code>(12) / <code>shift_audio</code>(3) / <code>profile</code></td><td>cfg 默认 2.0（作者建议，别照搬 SDXL 的 7）</td></tr>
+    <tr><th>OOD 保护</th><td>无显式开关</td><td><code>accept_turbo_guidance_ood</code>（8 步 Turbo 上跑非恒等曲线要显式同意）</td><td>无</td></tr>
+    <tr><th>实测覆盖</th><td>FL2VA Pruned 8 步无加速 LoRA 跑通；<strong>ControlNet-Union 未测</strong></td><td>T2VA/I2V/Ref2VA 全支持，README 有“过了/没过”诚实记录</td><td>社区反馈为主，缺系统 benchmark</td></tr>
+    <tr><th>维护状态</th><td>PR 已 ready for review（2026-10-07 重建到 v17 main）</td><td>活跃维护，DeepWiki 有完整文档</td><td>社区节点，更新节奏不定</td></tr>
+    <tr><th>证据等级</th><td>高（PR 源码级）</td><td>高（节点页 + DeepWiki 双源）</td><td><strong>中低</strong>（本次未核到独立源码页）</td></tr>
+  </tbody>
+</table>
+</div>
+
+<h3>H3 packed 序列下的共同坑（三个都躲不掉）</h3>
+
+<p>H3 是 <strong>video rows + text rows + audio rows 拼一条序列过 50 个共享 block，无 cross-attention</strong>，audio 不是可选项，video / audio 各带自己的 shift（12 / 3）。这决定了反 CFG 在 H3 上跟 SDXL 完全不是一个游戏。</p>
+
+<ul>
+  <li><strong>坑 1：负条件必须布局匹配。</strong>T8 文档原话——“H3 conditionings carry media structure, so mismatches produce junk”。负 prompt 的图片数、音频段数、参考槽位必须和正条件对齐，不然直接出垃圾。</li>
+  <li><strong>坑 2：音频条件不能丢。</strong>Seedance 那篇排查表点名：“确认补丁未丢弃音频条件控制”。WanGP NAG 早期版本就是把 supplied input 那些 row 排除在引导外，后来才改成“caption 之后每一行都引导”。</li>
+  <li><strong>坑 3：Turbo profile 上跑非恒等曲线 = OOD。</strong>8 步 Turbo 的 video sigma 是 <code>[1, 0.973, 0.923, 0.8]→0</code>、audio 是 <code>[1, 0.9, 0.75, 0.5]→0</code>，双时钟绑在同一个 t 上。在这种 profile 上套 CFG 曲线，等于把两个时钟一起拽出测试包络——T8 专门做了 <code>accept_turbo_guidance_ood</code> 开关就是防这个。</li>
+  <li><strong>坑 4：官方默认是 BasicGuider + cfg 1。</strong>ComfyUI 官方提示词指南写死：“BasicGuider 以 cfg 1 运行，没有负面分支。禁止清单反而会引入不想要的概念”。也就是说这三个方案都是在跟官方默认行为对着干，出问题先看是不是接线没切过去。</li>
+</ul>
+
+<h3>选型与起步参数</h3>
+
+<ul>
+  <li><strong>只想让负 prompt 生效、不想折腾</strong> → DHan-H3 Guider。装上接线就有，cfg 从 2.0 起。缺点是本次没核到独立源码，出问题得看节点包 issue。</li>
+  <li><strong>想要可控的实验场、能调曲线</strong> → T8 DynamicCFGGuider。三个模式分级开放，<code>passthrough</code> 默认零开销，<code>single_condition_gain_exp</code> 便宜试水，真要双分支再开 <code>accept_true_cfg_cost</code>。Audit 节点 + <code>report_json</code> 方便做 ablation。<strong>这是三个里工程化最好的</strong>。</li>
+  <li><strong>不走 ComfyUI、直接在 WanGP 里跑</strong> → WanGP NAG。attention 空间做外推，比裸 CFG 稳；<code>scale 4</code> 是作者实测值。但<strong>别配 ControlNet-Union</strong>（作者明说没测），也别指望它管参考行以外的边界情况。</li>
+  <li><strong>想做系统对比实验</strong> → T8 主力 + WanGP NAG 做交叉验证，DHan 只当 sanity check。</li>
+</ul>
+
+<div class="table-scroll">
+<table>
+  <thead>
+    <tr><th>方案</th><th>起步值</th><th>上限参考</th></tr>
+  </thead>
+  <tbody>
+    <tr><th>WanGP NAG</th><td><code>scale 4</code>、<code>tau/alpha</code> 默认</td><td>拉高前先固定 seed 做 sweep</td></tr>
+    <tr><th>T8 <code>single_condition_gain_exp</code></th><td><code>early_scale 1.0 → late_scale 1.0</code>（等于关）</td><td>先单边动 early 或 late</td></tr>
+    <tr><th>T8 <code>true_cfg_exp</code></th><td><code>accept_true_cfg_cost=true</code>，cfg 等效 <strong>2.0</strong> 起</td><td>别过 3.0，Turbo 上要额外开 <code>accept_turbo_guidance_ood</code></td></tr>
+    <tr><th>DHan</th><td>cfg <strong>2.0</strong></td><td>同上，别过 3.0</td></tr>
+  </tbody>
+</table>
+</div>
+
+<p><code>shift_video=12</code> / <code>shift_audio=3</code> 必须和你采样器一致，错了会出网格伪影。</p>
+
+<h3>验收 checklist（三个通用）</h3>
+
+<p>固定 seed + duration，只动一个变量，逐项看：</p>
+
+<ol>
+  <li><strong>音频还在不在</strong>——解码后立体声波形正常，不是静音 / 爆音；</li>
+  <li><strong>参考锚点没松</strong>——I2V 首帧、FL2VA 尾帧、Ref2VA 身份 / 音色都对得上；</li>
+  <li><strong>画面没过冲</strong>——不过饱和、不出色块、不重复纹理；</li>
+  <li><strong>时序没断</strong>——相邻帧光流方差不突增；</li>
+  <li><strong>换 cfg 不崩</strong>——s=1.5 / 2.0 / 3.0 三点各出一条，风格不能跳；</li>
+  <li><strong>Turbo profile 上额外看</strong>——段尾文字 / 手部有没有烂（INT8 attention 也会背这个锅，先排除量化）。</li>
+</ol>
+
+<div class="callout ok">
+  <span class="label">A 类小结</span>
+  <p>三个方案里 T8 工程化最好、WanGP NAG 理论最正、DHan 最省事但证据最薄。共同前提是——H3 的 packed 音视频序列对负条件布局极敏感，<strong>别把它当 SDXL 那套 CFG 用</strong>，cfg 从 2.0 起、shift 对齐、音频条件别丢，这三条守住再谈调参。</p>
+</div>
+
+<h2 id="s4">四、B 类：训练端保蒸馏与 Guidance Loss 实测</h2>
+
+<p>这一类名字最容易混：名字里带 CFG 但方向是反的。B 类<strong>全部是“让 SFT 别把蒸馏搞坏”，不是“把蒸馏拆掉”</strong>。</p>
+
+<ul>
+  <li><strong>DiffSynth DeCFG TrainingAdapter</strong>：脚本注释写死 “Training only -- do not load it at inference”。保蒸馏，不是反蒸馏。</li>
+  <li><strong><code>--training_cfg_scale 4</code></strong>：训练时启用无梯度无条件分支，两阶段同值。训练期 CFG-aware，推理仍 cfg=1。</li>
+  <li><strong>Ostris <code>minimax_h3_training_adapter_v1</code></strong>：Civitai 那篇 Wool World 训练日志里明确写“stays a live module during training, sampler turns it off for previews, <strong>not merged</strong>”。训练时挂、推理摘。</li>
+  <li><strong>RunComfy 的 H3-Image 辅助 adapter</strong>：同样“训练时启用，预览时关闭”。</li>
+  <li><strong>SimpleTuner <code>h3_drift</code></strong>：双 loss 把 adapter 钉在冻结底座附近，validation 仍 <code>guidance 1.0 + disable_unconditional</code>。明确保蒸馏。</li>
+</ul>
+
+<p>SimpleTuner 的 <code>h3_drift</code> 定位非常明确：</p>
+
+<blockquote>
+  <p>Use h3_drift for MiniMax H3 LoRA or LyCORIS training <strong>unless you are intentionally trying to remove or replace the original distillation behavior</strong>.</p>
+</blockquote>
+
+<p>它还有一句关键的预留声明，后文会反复用到：</p>
+
+<blockquote>
+  <p>SimpleTuner keeps real CFG and negative prompt plumbing available <strong>for de-distilled community checkpoints</strong></p>
+</blockquote>
+
+<p>翻译：<strong>框架给未来的去蒸馏权重留好了接口，但那个 checkpoint 现在还不存在。</strong></p>
+
+<h3>社区主流：Guidance Loss（Inverse CFG / Anti-CFG）</h3>
+
+<p>社区常把它统称为 <strong>Guidance Loss</strong>。结论：<strong>实测确实好用，而且已经成了开源社区（如 <code>musubi-tuner</code>、<code>ai-toolkit</code>）微调 MiniMax-H3 的主流标配方案。</strong>相比直接跑朴素 SFT 动辄出现的“画面发灰、色彩漂白、越训越糊”，开启这套方法后，画质锐度和提示词遵循度提升非常明显；但它并不是“无脑打开就完美”。</p>
+
+<h4>社区公认的 3 大优点</h4>
+
+<ol>
+  <li><strong>立竿见影治好“洗白 / 变糊”。</strong>在 Reddit（<code>r/StableDiffusion</code>、<code>r/comfyui</code>）和 GitHub 讨论中，早期大量用户吐槽“H3 底座很强但 LoRA 怎么训都发灰、细节发软”，后来高赞的统一解法就是切到 Guidance Loss（经验系数通常设在 <code>3.5 ~ 4.0</code>），画面的对比度、纹理锐度和主体保真度立刻就能稳住。</li>
+  <li><strong>不依赖外部“垫片”，通用性极强。</strong>另一条主流路线是挂载第三方预训好的 Training Adapter（反蒸馏垫片 LoRA，如 DiffSynth 或 ostris 提供的版本）。但垫片往往绑定特定底座版本（比如 FL2VA 和 Ref2VA 垫片不通用），且可能自带垫片训练数据的画风偏移；而 Inverse CFG / Anti-CFG 是纯数学损失函数，换任意微调分支（T2VA / FL2VA / Ref2VA）或练音频内容都能直接用，上限通常更干净。</li>
+  <li><strong>单阶段闭环，不需要二阶段重蒸馏。</strong>对于单卡或双卡玩家，不用像 SolarRenderer 那样再架设一套高显存 DMD 重蒸馏管线，在一个训练脚本里就能跑完。</li>
+</ol>
+
+<h4>社区实测踩出的 4 个核心缺点与暗坑</h4>
+
+<p>随着 <code>musubi-tuner</code> 等工具链的深入实测，开发者发现原版朴素的“全局固定常数 CFG = 4.0”存在明显缺陷：</p>
+
+<ol>
+  <li><strong>训练速度直接慢约 50%（最大工程痛点）。</strong>每一步训练除了正常的条件前向 / 反向，还必须额外跑一次无条件前向（no-grad）来算 \(v_{\text{uncond}}\)。在 33B 参数量的 MiniMax-H3 上，单步耗时直接增加大约一半。</li>
+  <li><strong>低噪声区间会“反向放大随机噪点”（musubi-tuner 实测大坑）。</strong>这是社区发现的最关键的物理现象：开发者在开源 H3 权重上实测发现，视频流的文本引导相对幅值 \(\lvert g(\text{cond}) - g(\text{uncond})\rvert / \lvert g\rvert\) 在高噪端（\(\sigma_{\text{video}} = 0.98\)）高达 <strong>~46%</strong>，但到了中低噪端（\(\sigma_{\text{video}} = 0.71\)）就暴跌到只剩 <strong>~3%</strong>。这意味着在 <code>base_sigma &lt; 0.15</code> 的低噪声阶段，模型本身几乎已经没有引导信号了——如果还硬套 CFG = 4.0 做放大或反解，放大的全都是不可消除的单样本随机噪声（Label Noise），反而会劣化细节。为此 musubi-tuner 专门加了 <code>--h3_guidance_loss_sigma_min 0.15</code> 参数，低噪端直接跳过额外前向（既省了 15% 的算力又去除了噪点）。</li>
+  <li><strong>音视频流用同一个常数容易“打架”。</strong>同样是 musubi-tuner 的实测记录：音频流的引导信号在低噪区间衰减得比视频慢，而且在低噪端更容易出现不可消除的残差放大。用单一固定常数（如统一设 4.0）一刀切，经常出现“视频刚合适，音频已经过冲发刺 / 失真”的情况，逼得工具链后来不得不拆出独立参数 <code>--h3_guidance_loss_scale_audio</code> 来手动分开调。</li>
+  <li><strong>经验常数敏感，且治不了“4 步少步底座”的轨迹坍缩。</strong>
+    <ul>
+      <li>固定常数设高了（如盲设 <code>5.0+</code>）容易画面过饱和、出油腻伪影；设低了（如 <code>2.0</code>）又保不住锐度，不同数据集（写实人像 vs. 强风格动漫）最佳值并不统一（社区在 <code>3.5</code> 和 <code>4.0</code> 之间反复微调）。</li>
+      <li>此外，它主要针对的是<strong>多步采样底座</strong>（如原版 30–50 步 FL2VA / Ref2VA）的 CFG 蒸馏冲刷；如果直接拿它去训<strong>已经压缩成 4 步的少步蒸馏底座</strong>，它只能抵消一部分 CFG 衰减，挡不住线性重加噪把 4 步大跨度积分路径掰弯。</li>
+    </ul>
+  </li>
+</ol>
+
+<h4>实测怎么选</h4>
+
+<div class="table-scroll">
+<table>
+  <thead>
+    <tr><th>对比维度</th><th>Inverse CFG / Anti-CFG（Guidance Loss）</th><th>Training Adapter（反蒸馏垫片 LoRA）</th></tr>
+  </thead>
+  <tbody>
+    <tr><th>训练速度</th><td>慢约 <strong>50%</strong>（多一次无条件前向）</td><td><strong>快</strong>（无额外前向开销）</td></tr>
+    <tr><th>画质与泛化上限</th><td><strong>更高、更通用</strong>（无外部垫片画风污染）</td><td>依赖垫片质量，偶尔与特定强风格冲突</td></tr>
+    <tr><th>音频微调支持</th><td>支持（需单独调音频 scale 并做低噪截断）</td><td>视垫片训练覆盖范围而定</td></tr>
+    <tr><th>调参难度</th><td>中等（需配 <code>scale ≈ 3.5~4.0</code> + <code>sigma_min ≈ 0.15</code>）</td><td>低（挂载开训、推理摘除即可）</td></tr>
+  </tbody>
+</table>
+</div>
+
+<p>如果你准备自己动手复现或跑基线，<strong>强烈建议直接用 Inverse CFG 形式（数值比目标端放大更平稳），并务必加上社区验证过的两个补丁：低噪端截断（<code>base_sigma &lt; 0.15</code> 跳过）+ 音视频分开调 Scale</strong>，实测效果会比原教旨版的全局固定 CFG = 4.0 稳得多。</p>
+
+<div class="callout ok">
+  <span class="label">已破解的边界</span>
+  <p>在“多步采样、单模态（纯图 / 纯视频）”的工程微调层面，CFG 蒸馏确实已经基本被破解了。如果你的目标只是在 30–50 步的 CFG 蒸馏模型（如 FLUX.1-dev 或原版 30 步 H3 FL2VA / Ref2VA）上训一个纯画风或纯人物 LoRA，社区已经给出两套成熟解法：反蒸馏垫片派（Training Adapter / DeCFG，训练时挂一个冻结的辅助 LoRA 吸收内置 CFG 偏差，推理时摘掉），以及损失函数反解派（Inverse CFG / Anti-CFG-Distillation，训练时多跑一次无条件前向，按经验常数 3.5~4.0 对齐输出和目标的刻度，再配合 musubi-tuner 的低噪截断）。因此，“CFG 蒸馏模型没法做 SFT”这个说法放到 2026 年底已经过时了——在多步纯视觉任务上，它已经变成靠工程技巧就能稳稳解决的常规问题。</p>
+</div>
+
+<h2 id="s5">五、C 类：权重端去蒸馏的四条路线</h2>
+
+<p>这一档是真正的“反 CFG”：merge 进基座，推理走真 CFG 双前向。视频侧目前<strong>没有</strong>一个“merge 进基座、推理不加载、走真 CFG”的成品权重可下载。下面把四条路线逐一拆开。</p>
+
+<h3>基线：保蒸馏（DeCFG + <code>training_cfg_scale 4</code>）</h3>
+
+<p><strong>场景</strong>：给某个虚拟角色做身份 LoRA，3000 步就停，产品要 8 步出片。</p>
+
+<pre><code># 阶段1：缓存
+python train.py \
+  --task sft:data_process \
+  --dataset your_dataset \
+  --model_id_with_origin_paths "MiniMax/MiniMax-H3:...dit.safetensors" \
+  --training_cfg_scale 4 \
+  --audio_loss_weight 0.0 \
+  --output_path ./cache
+
+# 阶段2：训练
+python train.py \
+  --task sft:train \
+  --dataset your_dataset \
+  --preset_lora_path ./MiniMax-H3-TrainingAdapter/model.safetensors \
+  --preset_lora_model dit \
+  --training_cfg_scale 4 \
+  --audio_loss_weight 0.0 \
+  --num_epochs 3 \
+  --learning_rate 1e-4 \
+  --output_path ./lora_out</code></pre>
+
+<p><strong>验收</strong>：推理时<strong>不加载</strong> <code>preset_lora_path</code>，cfg=1 跑 8 步，和裸底座逐帧比对，看身份保持 + 有无白雾。</p>
+
+<p><strong>已知边界</strong>：超过 5000 步开始糊，10000 步必糊。<strong>这条路不需要 undistill，因为根本没撞墙。</strong></p>
+
+<h3>路 1：挂现成 undistill adapter</h3>
+
+<p><strong>场景</strong>：同上角色，但这次要训 12000 步、数据是真人实拍，DeCFG 已经救不住了。</p>
+
+<div class="callout warn">
+  <span class="label">前置确认</span>
+  <p>MiniMax-H3 生态里我<strong>没有可靠证据</strong>存在“推理时不加载”的永久 undistill adapter。官方发的 <code>MiniMax-H3-TrainingAdapter</code> 是 <strong>training only</strong>，属于基线那一路，不是这条。所以这个例子的第一步是<strong>先确认权重存在</strong>。</p>
+</div>
+
+<p><strong>操作序列</strong>：</p>
+
+<ol>
+  <li><strong>找</strong>：ModelScope <code>DiffSynth-Studio</code> 组织页 / HF 搜 <code>MiniMax-H3 undistill</code> / GitHub #1735 后续回复；</li>
+  <li><strong>验性质</strong>（三条判据）：
+    <ol>
+      <li>模型卡是否写 “merge into base, do NOT load at inference”；</li>
+      <li>是否明确说“不要再叠 <code>training_cfg_scale</code>”；</li>
+      <li>是否给了 guidance field 长度的对比数据。</li>
+    </ol>
+  </li>
+  <li><strong>Merge</strong>：把 adapter 融进底座，<strong>保留原始底座备份</strong>（merge 不可逆）；</li>
+  <li><strong>普通 SFT</strong>：在 merged 权重上训，<strong>不挂任何 preset</strong>。</li>
+</ol>
+
+<pre><code># 阶段1：在 merged 基座上缓存（注意：无 preset_lora_path）
+python train.py --task sft:data_process \
+  --model_id_with_origin_paths "./merged_base/dit.safetensors" \
+  --training_cfg_scale 1.0 \
+  --audio_loss_weight 0.0 \
+  --output_path ./cache
+
+# 阶段2：普通 SFT，不叠 CFG-aware
+python train.py --task sft:train \
+  --model_id_with_origin_paths "./merged_base/dit.safetensors" \
+  --training_cfg_scale 1.0 \
+  --audio_loss_weight 0.0 \
+  --num_epochs 10 \
+  --learning_rate 1e-4 \
+  --output_path ./lora_final</code></pre>
+
+<p><strong>验收</strong>：推理 cfg=3~5、20 步，看清晰度是否 ≥ 裸底座；测高噪声段 field 长度是否 ≥ 80%。</p>
+
+<p><strong>风险</strong>：版本锁死（FL2VA / Ref2VA / Comfy 布局对不上会静默打折）；merge 后不可逆。</p>
+
+<h3>路 2：自己训 undistill adapter（走 (c) 数据近似）</h3>
+
+<p><strong>场景</strong>：找不到现成 adapter，但手上有 8000 条自有 480p 真人素材，题材覆盖 20 类场景。</p>
+
+<div class="callout warn">
+  <span class="label">核心纪律</span>
+  <p><strong>绝对不能用模型自生成数据</strong>——自生成数据落在蒸馏后流形上，训它等于继续压窄，方向完全反。这和 DeCFG 的要求正好相反。</p>
+</div>
+
+<p><strong>步骤</strong>：</p>
+
+<ol>
+  <li><strong>筛数据</strong>：去掉压缩伪影重的、AI 生成的、静态低运动的、单一主体的；</li>
+  <li><strong>验覆盖</strong>：景别 / 光照 / 运动幅度 / 主体类型 / 宽高比，每维至少 5~10 个簇；</li>
+  <li><strong>训 adapter</strong>：配方和 DeCFG adapter 同构，只换数据。</li>
+</ol>
+
+<pre><code># 训 undistill adapter：rank 64、lr 1e-4、标准 flow matching、不叠 CFG-aware
+python train.py --task sft:train \
+  --dataset ./real_data_8000 \
+  --lora_rank 64 \
+  --lora_target_modules "attn.qkv_proj,attn.out_proj,mlp.fc1,mlp.fc2" \
+  --training_cfg_scale 1.0 \
+  --audio_loss_weight 0.0 \
+  --num_frames 124 \
+  --learning_rate 1e-4 \
+  --num_steps 10000 \
+  --output_path ./undistill_adapter</code></pre>
+
+<p><strong>测 field 长度（这是关键验收，不是看画质）</strong>：</p>
+
+<pre><code># 伪代码：对每个 (prompt, t) 算 ||v(x_t,c) - v(x_t,∅)||
+for p in heldout_prompts:          # 20~50 条，不参与训练
+    for t in [high, mid_high, mid, low]:   # 高噪声段最关键
+        x_t = sample_noise(seed=fixed)
+        d = pipe(p, x_t, cond=True).pred - pipe(p, x_t, cond=False).pred
+        record(t, d.norm(), cos(d, d_base))</code></pre>
+
+<div class="table-scroll">
+<table>
+  <thead>
+    <tr><th>指标</th><th>合格</th><th>优秀</th><th>不合格含义</th></tr>
+  </thead>
+  <tbody>
+    <tr><th>高噪声段 field / 裸底座</th><td>≥ 80%</td><td>90~100%</td><td>&lt; 60% 等于没救回来</td></tr>
+    <tr><th>方向余弦 vs 裸底座</th><td>≥ 0.7</td><td>≥ 0.85</td><td>数据偏置焊进去了</td></tr>
+  </tbody>
+</table>
+</div>
+
+<p><strong>下游用法</strong>：merge → 普通 SFT（同路 1）→ 推理走真 CFG。</p>
+
+<p><strong>验收</strong>：真 CFG s=3~5、20 步出片，清晰度不低于裸底座；域外 prompt 不明显劣化。</p>
+
+<p><strong>代价</strong>：训出来的 adapter 带你的数据偏置，<strong>不通用</strong>——但对“我有自己的数据”的场景，这正是你要的。</p>
+
+<h3>路 3：DMD2 重蒸</h3>
+
+<p><strong>场景</strong>：产品<strong>必须</strong> 6 步 cfg=1 出片（实时 / 批量），但路 2 摊开后的模型要 20 步 + 双前向，不可接受。</p>
+
+<div class="callout warn">
+  <span class="label">关键认知</span>
+  <p>DMD2 <strong>不修复</strong> SFT 阶段的蒸馏污染，它只是把 SFT 后的分布（不管好坏）重新压快。所以前置必须先挡污染。</p>
+</div>
+
+<p><strong>前置选择（三选一）</strong>：</p>
+
+<div class="table-scroll">
+<table>
+  <thead>
+    <tr><th>前置</th><th>适用</th><th>命令要点</th></tr>
+  </thead>
+  <tbody>
+    <tr><th>DeCFG + cfg_scale 4</th><td>步数 &lt; 5000</td><td>同基线</td></tr>
+    <tr><th>h3_drift（LoRA / LyCORIS 专用）</th><td>中等长度，要保音画平衡</td><td>双 loss，冻结底座当锚</td></tr>
+    <tr><th>路 2 去蒸馏</th><td>长训练、真人高清</td><td>先摊开再 SFT</td></tr>
+  </tbody>
+</table>
+</div>
+
+<p><strong>h3_drift 的 loss 形态</strong>（SimpleTuner，仅 LoRA / LyCORIS，全参会被拒）：</p>
+
+<pre><code>total = sft_loss_weight * normal_h3_loss
+      + loss_weight * MSE(adapter_pred, frozen_base_pred)</code></pre>
+
+<p><code>loss_weight</code> 从 0.25~0.5 起，<code>balance: token</code>。</p>
+
+<p><strong>然后 DMD2 压回少步</strong>：</p>
+
+<pre><code>python train.py --task dmd2:train \
+  --model_id_with_origin_paths "./lora_sft_merged/dit.safetensors" \
+  --dmd2_teacher_cfg 4.0 \
+  --dmd2_student_sigmas "&lt;student_sigma_list&gt;" \
+  --dmd2_student_timesteps "&lt;student_t_list&gt;" \
+  --output_path ./dmd2_out</code></pre>
+
+<p><strong>注意</strong>：<code>--dmd2_teacher_cfg</code> 只作用于<strong>教师</strong>；学生采样恒定 cfg=1；<code>student_sigmas/timesteps</code> 必须严格对应，调错白跑。</p>
+
+<p><strong>验收</strong>：6/8 步 cfg=1 出片，画质不低于路 2 的宽分布模型（做不到就说明 SFT 阶段已经歪了）。</p>
+
+<p><strong>代价</strong>：critic + generator 交替更新，比 LoRA SFT 贵一个量级；且<strong>放弃了“推理时可调 CFG”这个自由度</strong>。</p>
+
+<h3>怎么选：一棵决策树</h3>
+
+<pre><code>推理必须 6/8 步 cfg=1？
+├─ 否（能接受 20 步 + 双前向）
+│    ├─ 有现成 undistill adapter → 路1
+│    └─ 没有 / 数据是自有专域 → 路2 (c)
+└─ 是（产品锁死少步）
+     ├─ 训练 &lt; 5000 步 → 基线 DeCFG，别折腾
+     └─ 训练 ≥ 10000 步 → 前置挡污染（DeCFG4 / h3_drift / 路2）+ 路3 DMD2</code></pre>
+
+<h2 id="s6">六、视频侧的真实资产地图</h2>
+
+<p>把能查的入口都过一遍，视频侧“现成永久 undistill adapter”目前<strong>未见可靠公开权重</strong>：</p>
+
+<div class="table-scroll">
+<table>
+  <thead>
+    <tr><th>来源</th><th>有没有视频侧永久 undistill adapter</th></tr>
+  </thead>
+  <tbody>
+    <tr><th>MiniMax 官方仓库</th><td>❌ 只有蒸馏底座</td></tr>
+    <tr><th>DiffSynth-Studio 官方</th><td>❌ 只有 <code>MiniMax-H3-TrainingAdapter</code>（training only，推理不加载）</td></tr>
+    <tr><th>SimpleTuner</th><td>❌ 提供的是 <code>h3_drift</code> <strong>训练时约束</strong>，不是可 merge 的权重</td></tr>
+    <tr><th>awesome-minimax-h3-integration 索引</th><td>❌ Acceleration/distillation 分区里是加速 / 量化 / 蒸馏类，不是去蒸馏</td></tr>
+    <tr><th>CircleStone Labs</th><td>⚠️ 只有 <strong>Image</strong> 版，模型卡原话“designed first and foremost for <strong>image-only</strong> training… also seems to work pretty well for video training or mixed image-video training, <strong>though I haven't tested this much</strong>”</td></tr>
+    <tr><th>Unsloth / DmitryDB / Comfy-Org 量化</th><td>❌ 都是推理量化，不动蒸馏性质</td></tr>
+    <tr><th>OpenVDN VDN-H3</th><td>❌ 反方向——是<strong>更快</strong>的 8 步蒸馏适配，不是去蒸馏</td></tr>
+  </tbody>
+</table>
+</div>
+
+<p><strong>结论</strong>：视频侧目前<strong>没有</strong>一个“merge 进基座、推理不加载、走真 CFG”的成品权重可下载。CircleStone 那款是图像侧专用，作者自己都说视频没测过——<strong>可以硬试，但属于未验证路径，别当生产方案</strong>。</p>
+
+<p>视频侧现在真正能用的三条：</p>
+
+<h3>1. 官方 DeCFG TrainingAdapter（保蒸馏）</h3>
+
+<p>DiffSynth 脚本注释写死：</p>
+
+<blockquote>
+  <p>Optional: fuse the DeCFG training adapter into the DiT while training… <strong>Training only -- do not load it at inference.</strong></p>
+</blockquote>
+
+<p>FL2VA 示例配置：<code>480×832、124 帧、lora_rank 32、target attn.qkv_proj/out_proj/mlp.fc1/fc2</code>。<strong>短训练够用，长训练会漂</strong>——这是前面 issue #1735 已经证实的边界。</p>
+
+<h3>2. SimpleTuner <code>h3_drift</code>（保蒸馏 + 防漂移）</h3>
+
+<p>双 loss：<code>normal_h3_loss + loss_weight · MSE(adapter_pred, frozen_base_pred)</code>，<code>loss_weight</code> 0.25→0.5 起步，长多模态训练可到 1.0。<code>balance</code> 支持 <code>token</code> / <code>modality</code>（视频元素多会压过音频，modality 模式分开归一）。<strong>全参直接拒绝</strong>，只走 LoRA / LyCORIS。Quickstart 里 validation 依然 <code>guidance 1.0</code> + <code>validation_disable_unconditional: true</code>——<strong>它保的就是原蒸馏行为，不是去蒸馏</strong>。</p>
+
+<h3>3. DMD2 重蒸（框架有，成品没有）</h3>
+
+<p>DiffSynth 文档有完整 DMD2 训练入口，但它是<strong>工具</strong>，不是权重。用法是“先有一个训练好的宽分布模型，再压回少步”——而视频侧那个“宽分布起点”目前得你自己造。</p>
+
+<h3>资产地图（ASCII 速览）</h3>
+
+<pre><code>视频生成可用资产
+├── 底座（CFG 蒸馏，cfg=1 单步单前向）        ✅ 官方
+├── 训练期 DeCFG adapter（保蒸馏）            ✅ 官方
+├── h3_drift 训练约束（保蒸馏+防漂）          ✅ SimpleTuner
+├── DMD2 蒸馏框架（把宽分布压回少步）         ✅ DiffSynth
+├── 永久 undistill adapter（merge 走真 CFG）  ❌ 视频侧未见
+└── image-only undistill adapter              ✅ CircleStone（视频未验证）</code></pre>
+
+<h3>对视频 / 音画联合的实际建议</h3>
+
+<p>按“几千条 480p 真人视频、Ref2VA / FL2VA、124 帧、要音视频联合”的处境：</p>
+
+<ol>
+  <li><strong>先别找视频 undistill adapter——不存在。</strong>别在 HF / ModelScope 上继续搜了，浪费时间。</li>
+  <li><strong>短训练（&lt;5000 步）</strong>：DeCFG + <code>training_cfg_scale 4</code>，或 SimpleTuner <code>h3_drift</code> 直接开箱（examples 里默认就开着）。这条最省事。</li>
+  <li><strong>中长训练、开始糊</strong>：上 <code>h3_drift</code>，<code>loss_weight</code> 从 0.5 起，音频权重单独调（<code>balance: modality</code>）。</li>
+  <li><strong>真撞墙、必须真 CFG</strong>：只能自己走 (c) 路线——用真实数据训一个视频侧 undistill adapter 自己 merge。这是目前视频侧<strong>唯一可控</strong>的去蒸馏路径。</li>
+  <li><strong>CircleStone image adapter 硬试</strong>：可以作为探针跑一次小实验看 field 长度，但<strong>别当生产</strong>。作者明说视频没测。</li>
+  <li><strong>产品强制 6/8 步 cfg=1</strong>：先 (c) 摊开 → 普通 SFT → DMD2 压回。这是唯一“质量 + 速度”兼得的路，但成本最高。</li>
+</ol>
+
+<div class="callout ok">
+  <span class="label">一句话收口</span>
+  <p>视频生成侧的 MiniMax-H3 生态现在是“保蒸馏工具齐全、去蒸馏成品空缺”的状态。官方和 SimpleTuner 都在帮你<strong>守住</strong>蒸馏，没人帮你<strong>拆掉</strong>蒸馏——拆的那一步，视频侧得自己来。</p>
+</div>
+
+<h2 id="s7">七、成功案例为什么是 0 个</h2>
+
+<p>严格意义上，公开可查范围内 <strong>0 个</strong>。不是“我没找到”，是“按成功案例的判据去筛，一个都不成立”。</p>
+
+<h3>先把“成功案例”的判据钉死</h3>
+
+<p>算成功案例，必须同时满足四条：</p>
+
+<ol>
+  <li><strong>视频生成侧</strong>（T2VA / I2V / FL2VA / Ref2VA / V2V），不是 image-only；</li>
+  <li><strong>方向是去蒸馏</strong>——把 H3 从“6 步 cfg=1 窄定点”拉回“可真 CFG 双前向的宽分布”；</li>
+  <li><strong>成品权重可下载</strong>，不是训练方法、不是框架开关；</li>
+  <li><strong>作者自述或第三方验证过视频侧效果</strong>。</li>
+</ol>
+
+<p>四条全过的：<strong>没有</strong>。</p>
+
+<h3>最容易被误认成“成功”的三个，逐个排除</h3>
+
+<h4>❌ CircleStone MiniMax-H3-Image-Training-Adapter</h4>
+
+<p>唯一一个模型卡里明写 “<strong>Undistills the model</strong>” 的社区权重，但：</p>
+
+<blockquote>
+  <p>The adapter is designed <strong>first and foremost for image-only training</strong>… But it also seems to work pretty well for video training or mixed image-video training, <strong>though I haven't tested this much</strong>.</p>
+</blockquote>
+
+<p><strong>作者自己承认视频没测</strong>。它是图像侧成功案例，视频侧是“未验证的硬试”，不算成功。</p>
+
+<h4>❌ SimpleTuner <code>h3_drift</code></h4>
+
+<p>文档原话把边界划得很死：</p>
+
+<blockquote>
+  <p>Use h3_drift for MiniMax H3 LoRA or LyCORIS training <strong>unless you are intentionally trying to remove or replace the original distillation behavior</strong>… <code>h3_drift</code> <strong>deliberately preserves the original distilled conditional behavior</strong>.</p>
+</blockquote>
+
+<p>示例配置里 <code>validation_guidance: 1.0</code> + <code>validation_disable_unconditional: true</code> 也印证了这点。它是保蒸馏工具，不是去蒸馏案例。</p>
+
+<h4>❌ 所有“少步加速”类权重</h4>
+
+<p>这一大堆全是<strong>反方向</strong>——继续压窄、继续减步：</p>
+
+<div class="table-scroll">
+<table>
+  <thead>
+    <tr><th>项目</th><th>实际方向</th></tr>
+  </thead>
+  <tbody>
+    <tr><th>DMAD 4 步学生</th><td>50 步 teacher → 4 步 student，对抗蒸馏</td></tr>
+    <tr><th>PTD Ref2VA Acc-LoRA 4/8 步</th><td>per-hop 低秩加速，NFE 降到 4/8</td></tr>
+    <tr><th>VDN-H3 8 步</th><td>混合注意力 + DMD 蒸到 8 步</td></tr>
+    <tr><th>DWD UltraFrame 3/4 步</th><td>Ref2VA 蒸到 3 步 + 跳 VAE</td></tr>
+    <tr><th>pi-H3 2/4 步</th><td>pi-Flow v2 无数据蒸馏 + DWD</td></tr>
+    <tr><th>AnyFlow 2.0 4 步</th><td>NVIDIA 分布轨迹回归，32→4 步</td></tr>
+    <tr><th>PDMD 2/4 步</th><td>投影分布匹配蒸馏</td></tr>
+    <tr><th>Pika H3 Flex 6 步</th><td>50→6 步 + 奖励学习</td></tr>
+    <tr><th>CodecOPSD Ref2VA</th><td>条件 token 剪枝 + on-policy 自蒸馏，加速去噪</td></tr>
+    <tr><th>Ascend 4-step LoRA</th><td>昇腾 NPU 上 data-free 4 步蒸馏</td></tr>
+    <tr><th>larryvrh / LightX2V Turbo</th><td>4/8 步商用加速 LoRA</td></tr>
+  </tbody>
+</table>
+</div>
+
+<p><strong>十几个项目，全部在“更快”这一侧，没有一个在“更宽”那一侧。</strong>方向完全相反，不能计入。</p>
+
+<h3>为什么这么整齐地“零”</h3>
+
+<ol>
+  <li><strong>没有 teacher</strong>——官方没放非蒸馏权重，做通用 undistill 缺目标分布；</li>
+  <li><strong>用户感知不到“变宽”</strong>——只感知到“变快”，社区算力全砸在少步上；</li>
+  <li><strong>框架留了坑没人填</strong>——SimpleTuner 那句 “for de-distilled community checkpoints” 是<strong>空位声明</strong>，不是“已支持某某”；</li>
+  <li><strong>图像侧有、视频侧跨不过去</strong>——CircleStone 作者自己都说视频没测，跨模态 packed 序列（video + audio + text 同一条序列）让图像侧 adapter 直接迁移风险极高。</li>
+</ol>
+
+<h3>如果把判据放宽呢</h3>
+
+<ul>
+  <li>放宽到“图像侧成功” → CircleStone 那款算 1 个；</li>
+  <li>放宽到“训练方法 / 框架支持” → <code>h3_drift</code> 算保蒸馏成功，不算去蒸馏；</li>
+  <li>放宽到“个人未公开实验” → 无法证实，GitHub issue #1735 里那个发帖人说“下一步打算做去蒸馏”，但没见后续贴出权重；</li>
+  <li>放宽到“任意模态的 H3 去蒸馏” → 只有 image-only 那 1 个。</li>
+</ul>
+
+<p><strong>无论怎么放，视频侧都是 0。</strong>GitHub issue #1735 里发帖人说“下一步做去蒸馏”，到现在<strong>没有后续贴出权重</strong>，有人在下面追问“有后续吗，来取取经”——<strong>没人回</strong>。</p>
+
+<div class="callout ok">
+  <span class="label">一句话收口</span>
+  <p>H3 视频去蒸馏在公开生态里是<strong>明确的空白</strong>——不是没人尝试，是没有一个尝试走完“训出来 + 验证过 + 发出权重”这三步。图像侧有 1 个（CircleStone），视频侧 0 个。这个位置现在空着，谁填谁第一个。</p>
+</div>
+
+<h2 id="s8">八、风险地图：C 类会炸在哪五层</h2>
+
+<p>前面几轮一直在说“视频侧去蒸馏没人做”。这里把<strong>为什么没人做、真做了会炸在哪里</strong>一次性摊开，分五层，从第一性原理往下推。</p>
+
+<h3>第一性层：目标分布本身就不存在</h3>
+
+<p>去蒸馏要学的是“蒸馏前的宽分布”，但 <strong>MiniMax 官方从没放过非蒸馏权重</strong>。这意味着你没有 teacher，只能靠三种近似去凑，每一种都自带结构性缺陷：</p>
+
+<div class="table-scroll">
+<table>
+  <thead>
+    <tr><th>近似方式</th><th>引入的风险</th></tr>
+  </thead>
+  <tbody>
+    <tr><th>真实数据当 target</th><td>数据偏置直接焊进 adapter，域外崩</td></tr>
+    <tr><th>自己造 teacher（DMD / critic）</th><td>循环依赖，critic 误差累积</td></tr>
+    <tr><th>用经验 CFG 值反推（如 \(v_{\text{distill}} = v_{\text{uncond}} + 4\cdot(v_t - v_{\text{uncond}})\)）</th><td>CFG 值是拍的，H3 Restyle 那篇就明说“true baked-in CFG value is unknown, empirically set to 4.0”</td></tr>
+  </tbody>
+</table>
+</div>
+
+<p><strong>这是所有下游风险的源头</strong>——你不是在“恢复”一个已知分布，是在“猜”一个分布然后往那走。猜错了，后面每一步都在放大误差。</p>
+
+<h3>训练层：guidance field 的两头都会炸</h3>
+
+<p>CFG 本质是<strong>外推</strong>，不是插值——从无条件预测点出发，沿“条件 − 无条件”方向冲出去。去蒸馏要把这个被压扁的方向重新撑开，两头都有坑：</p>
+
+<ul>
+  <li><strong>风险 A：过冲（overshoot）</strong>——撑得太狠，latent 被推出模型见过的流形；表现：<strong>过饱和、对比过强、重复纹理、色块</strong>；高 CFG 推理时同样会犯，社区讨论里已经点名。</li>
+  <li><strong>风险 B：塌缩（collapse）</strong>——撑不起来，条件 / 无条件两支仍然黏在一起；表现：<strong>真 CFG 推理没反应，prompt 跟随变差，画面变平庸</strong>。</li>
+  <li><strong>风险 C：分支不对称（Negative Branch Asymmetry）</strong>——这是最阴的一个。Qwen 那篇论文指出：训练时正向误差变小、负向误差变大，两者<strong>互相补偿</strong>，loss 看起来很漂亮。但只要推理时把 guidance scale 从训练值挪开——哪怕只是从 4 调到 3——补偿失效，模型立刻漂。</li>
+</ul>
+
+<blockquote>
+  <p>⚠️ 对 H3 的直接含义：你去蒸馏时若在某个 s 上验收通过，<strong>换一个 s 就可能全崩</strong>。必须做 guidance scale sweep，不能单点验收。</p>
+</blockquote>
+
+<h3>H3 特有层：音视频 packed 序列会被扯散</h3>
+
+<p>这是 H3 跟普通视频模型最大的不同，也是去蒸馏<strong>最容易翻车</strong>的地方。H3 是 <strong>video rows + text rows + audio rows 拼在一条序列里，过 50 个共享 block，无 cross-attention</strong>，一次前向同时出画面和 32kHz 立体声。SimpleTuner 的 h3_drift 文档把这三类漂移点名了：</p>
+
+<blockquote>
+  <p>the base model's distilled behavior can drift: <strong>guidance behavior, modality balance, and the packed video/audio sequence layout</strong> can move away from the frozen checkpoint even when the training loss looks reasonable</p>
+</blockquote>
+
+<p>去蒸馏比普通 LoRA 更激进，这三项漂移会被<strong>放大</strong>：</p>
+
+<ol>
+  <li><strong>modality balance 破坏</strong>
+    <ul>
+      <li>视频 token 数远多于音频 token（24 通道视频 latent vs 32 通道音频 latent @40Hz）；</li>
+      <li>去蒸馏的 MSE / 分布匹配项如果不做 modality 归一化，<strong>视频梯度会把音频梯度淹没</strong>；</li>
+      <li>表现：<strong>音画不同步、口型对不上、音效错位</strong>。</li>
+    </ul>
+  </li>
+  <li><strong>packed layout 破坏</strong>
+    <ul>
+      <li>音视频行在同一 self-attention 里靠位置和 timestep 区分；</li>
+      <li>adapter 把两支的表示拉开时，可能顺手把<strong>行间相对位置语义</strong>也改了；</li>
+      <li>表现：Ref2VA 的 audio reference 失去控制力、<code>lock_source</code> 模式失效。</li>
+    </ul>
+  </li>
+  <li><strong>guidance behavior 与音频调度冲突</strong>
+    <ul>
+      <li>H3 的 video 和 audio 用<strong>不同的 sigma 调度</strong>（4 步时 video <code>[1, 0.973, 0.923, 0.8]→0</code>、audio <code>[1, 0.9, 0.75, 0.5]→0</code>）；</li>
+      <li>真 CFG 双前向会让两支在同一 t 上的 guiding 强度不一致；</li>
+      <li>表现：某一模态先“到位”，另一模态还在追，<strong>视觉先清晰但音频滞后</strong>。</li>
+    </ul>
+  </li>
+</ol>
+
+<h3>视频特有层：时间维和多样性</h3>
+
+<ul>
+  <li><strong>风险 D：时序一致性退化。</strong>视频蒸馏 / 反蒸馏的经典病。DCM 论文分析过：高噪声段管语义布局和运动，低噪声段管细节，两段梯度差异极大，单一 student 硬拟合会<strong>同时牺牲两边</strong>。去蒸馏是反向操作，同样会遇到这个高 / 低噪声优化冲突。表现：<strong>闪烁、人物形变、背景漂移、运动断裂</strong>。</li>
+  <li><strong>风险 E：多样性没救回来，反而更窄。</strong>ReDiverse 那篇测过——H3 Turbo 版总激活方差是老师的 2.92 倍，但<strong>有效方向比例只有 0.37</strong>。能量没丢，是挤到少数方向了。去蒸馏如果只调幅度不调方向：表现：<strong>换 seed 出的画面还是长得一样</strong>，构图 / 姿态 / 机位不变。这个坑特别隐蔽，因为单张图看起来“质量挺好”。</li>
+  <li><strong>风险 F：长视频误差累积。</strong>Ref2VA 续写靠 latent tail continuation + global RoPE，本来就对分布敏感。宽分布模型每一步的方差更大，续写 60 秒时：表现：<strong>每段之间风格跳、主体漂、音频接缝爆音</strong>。</li>
+</ul>
+
+<h3>工程与生态层</h3>
+
+<ul>
+  <li><strong>风险 G：推理成本翻倍且不可回退。</strong>真 CFG = 正负双前向，NFE ×2；原来 6 步 cfg=1 现在要 20 步 × 2 = 40 NFE，<strong>总算力约 6~7 倍</strong>；merge 进基座后<strong>不可逆</strong>，得留原始权重备份。</li>
+  <li><strong>风险 H：整个少步生态作废。</strong>社区现在所有 H3 加速件——PDD Acc-LoRA、DMAD、FastH3、LightX2V、Sol-H3、RAVEN streaming、TaoMate——<strong>全部假设底座是 cfg=1 少步蒸馏态</strong>。你一旦去蒸馏：这些 LoRA 全部不能加载；ComfyUI 官方工作流的 guidance 字段写死 <code>"none"</code>，得改节点；SimpleTuner 的 <code>h3_drift</code> 也不能再用了（它的前提就是保蒸馏）。</li>
+  <li><strong>风险 I：验收指标不够用。</strong>只测 guidance field 长度会漏掉大半问题。至少要同时看：field 长度（≥80% 裸底座）、方向余弦（≥0.7）、<strong>guidance scale sweep</strong>（s=2/3/4/5 都要出片看）、<strong>音画同步指标</strong>（口型 offset、音频 onset 对齐）、<strong>多样性指标</strong>（同 prompt 16 个 seed 的 latent 方差有效方向占比）、<strong>时序一致性</strong>（相邻帧光流方差、主体 ID 漂移）。少一项都可能上线后才炸。</li>
+</ul>
+
+<h3>风险优先级（按“炸的概率 × 代价”排）</h3>
+
+<div class="table-scroll">
+<table>
+  <thead>
+    <tr><th>优先级</th><th>风险</th><th>触发条件</th><th>早期信号</th></tr>
+  </thead>
+  <tbody>
+    <tr><th>🔴 P0</th><td>分支不对称（C）</td><td>任何单 scale 验收</td><td>换 s 就崩</td></tr>
+    <tr><th>🔴 P0</th><td>modality balance 破坏</td><td>音视联合训练</td><td>口型漂、音频滞后</td></tr>
+    <tr><th>🟠 P1</th><td>目标分布猜错（一）</td><td>无 teacher 硬做</td><td>域外 prompt 全废</td></tr>
+    <tr><th>🟠 P1</th><td>时序退化（D）</td><td>长训练 / 长视频</td><td>闪烁、主体变形</td></tr>
+    <tr><th>🟠 P1</th><td>生态作废（H）</td><td>merge 之后</td><td>所有加速 LoRA 失效</td></tr>
+    <tr><th>🟡 P2</th><td>过冲 / 塌缩（A/B）</td><td>CFG 值调过头</td><td>过饱和 或 没反应</td></tr>
+    <tr><th>🟡 P2</th><td>多样性没救回（E）</td><td>只调幅度不调方向</td><td>换 seed 一样</td></tr>
+    <tr><th>🟡 P2</th><td>成本翻倍（G）</td><td>推理形态改变</td><td>NFE ×6~7</td></tr>
+    <tr><th>⚪ P3</th><td>packed layout 破坏</td><td>adapter rank 过大</td><td>Ref 条件失灵</td></tr>
+    <tr><th>⚪ P3</th><td>长视频累积（F）</td><td>续写 &gt;30s</td><td>段间风格跳</td></tr>
+  </tbody>
+</table>
+</div>
+
+<div class="callout warn">
+  <span class="label">五层收口</span>
+  <p>H3 视频去蒸馏最大的风险不是“训不出好模型”，是<strong>“训出一个在验收 scale 上看着好、换个 scale / 换个 prompt 域 / 换个视频长度就崩的模型”</strong>。根源是三件事叠加：目标分布只能猜、音视频 packed 序列对漂移极敏感、CFG 分支误差会互相补偿把问题藏起来。这也是为什么社区宁可卷“更快”也不卷“更宽”——<strong>更宽的坑是隐性的，验收成本高一个量级</strong>。</p>
+</div>
+
+<h2 id="s9">九、深水区：4 步音视频联合为何未被破解</h2>
+
+<p>把边界划清楚：<strong>在“多步采样、单模态（纯图 / 纯视频）”的工程微调层面，CFG 蒸馏确实已经基本被破解了；但在“4 步少步蒸馏 + 音视频双时钟联合”的深水区，远远没有被破解。</strong>一旦从“30 步纯视觉”跨进 4 步联合音视频蒸馏底座，上面那套社区解法立刻会失效，暴露出三个尚未被解决的底层难题。</p>
+
+<h3>硬骨头 1：CFG 蒸馏 ≠ 步数蒸馏，反解 CFG 治不了 4 步轨迹的“自重流坍缩”</h3>
+
+<p>社区破解的只是<strong>引导蒸馏（Guidance Distillation）</strong>。但 4 步模型同时叠加了<strong>步数蒸馏（Step Distillation）</strong>——它用 4 条大跨度积分弦替代了 50 条弯曲小步，天然严重违背直线线性重加噪的前向一致性。正如 <code>2612.26994v2</code> 所证明的，只要在少步模型上做常规线性重加噪回归，隐式产生的“自重流力（Self-Reflow Force）”就会把 4 步积分弦强行掰弯，导致画质迅速崩坏。<code>Inverse CFG</code> 只校准了有条件与无条件之间的差值，<strong>并没有保护 4 步大步长轨迹的几何曲率</strong>——这也是为什么 SolarRenderer 等重型工作至今仍不敢直接在 4 步模型上 SFT，被迫退回“先多步 SFT、再花大算力重跑二阶段 DMD”的笨重老路。</p>
+
+<h3>硬骨头 2：黑盒盲猜单一常数，在单流音视频“双非对称性”下会失灵</h3>
+
+<p><code>Inverse CFG</code> 的致命前提是“凭经验猜一个全局固定标量（如 4.0）”。但在 MiniMax-H3 这种单流打包架构里，视频走 <code>shift=12</code>、音频走 <code>shift=3</code>，同一去噪进度下两者的信噪比与有效引导强度完全错位；再加上视觉 Token 占约 <strong>98.8%</strong>、音频仅占 <strong>1.2%</strong>，无约束的梯度更新会让视觉流直接劫持共享参数，把音频流的同步相位和立体声先验冲垮。</p>
+
+<h3>硬骨头 3：训练算力税与 4 步音频的物理欠采样天花板</h3>
+
+<p><code>Inverse CFG</code> 每步都要多跑一次 33B 无条件前向（耗时增加约 50%）；更重要的是，即便训练期完美保住了 4 步权重，4 步粗糙网格在 <code>shift=3</code> 的音频流上依然存在物理欠采样——连英伟达在 16×GB200 上重蒸出来的 <code>AnyFlow 2.0</code> 4 步 H3 权重，其音频质量分也依然低于 32 步教师，单靠改训练损失无法突破这个物理下限。</p>
+
+<h2 id="s10">十、收口与延伸问题</h2>
+
+<div class="callout ok">
+  <span class="label">整篇收束</span>
+  <p>社区“反 CFG”的工作：<strong>推理侧很热闹</strong>（NAG、DynamicGuider、DHan Guider 三个都能用）、<strong>训练侧是保蒸馏主流</strong>、<strong>权重侧视频空白</strong>。前几轮一直盯着 C 类说“没人做”，其实 A 类一直有人在做，只是它不解决“长训练糊”的问题——它解决的是“我想要负 prompt 生效”的问题。两个需求别混。</p>
+  <p>写论文时千万不要把立意写成“我们首次发现了 CFG 蒸馏模型难以微调并提出破解方法”——审稿人一定会拿 <code>Inverse CFG</code>、<code>DeCFG</code> 和 <code>H3 Restyle</code> 来拍你。最稳、也最有攻击性的叙事是：<strong>主动承认多步单模态的 CFG 蒸馏已有启发式解法，然后用实验证明它们在“4 步联合音视频底座”上因双模态非对称性与自重流坍缩而全面失效</strong>，从而顺理成章地亮出“参数空间非对称约束（<code>VC-CFG / QP-AV</code>）+ 推理空间 <code>4.35 NFE</code> 异构 KV 音频精修”的完整破局方案。</p>
+</div>
+
+<h3>源笔记留下的延伸问题</h3>
+
+<p>对话沉淀里反复出现几个“要不要继续做”的钩子，原样列在这里，作为后续可展开的方向：</p>
+
+<ul>
+  <li>把路 2 的完整流程落成可执行清单：数据筛选脚本 + field 长度测量代码 + 两阶段训练命令 + 验收报告模板；</li>
+  <li>把视频侧自训 undistill adapter 的最小可行方案整理成清单：数据门槛、rank / 步数起点、guidance field 长度测量脚本、merge 后接 <code>h3_drift</code> 还是纯 SFT 的分叉判据；</li>
+  <li>把风险清单转成可执行的最小验收协议：guidance scale sweep 网格、音画同步测法、多样性有效方向计算、时序一致性指标，以及每项的红线阈值；</li>
+  <li>把 T8 DynamicCFGGuider 的 <code>true_cfg_exp</code> 模式整理成可直接照搬的 ComfyUI 接线清单，并附 ablation 网格和红线判据。</li>
+</ul>
+
+<h3>核对记录</h3>
+
+<div class="callout">
+  <span class="label">我做了什么、没做什么</span>
+  <ul>
+    <li><strong>结构</strong>：九轮对话沉淀按因果链重排为十节；两处逐字重复的段落（“成功案例 0 个”）合并为一份；源稿自己标注的证据等级与原话保留。</li>
+    <li><strong>格式</strong>：清除了复制粘贴带来的颜色 <code>span</code> 和零宽字符（纯格式噪声，无内容损失）；代码块、表格、引语、提示框套站点样式；公式走 MathJax。</li>
+    <li><strong>算术已复核、自洽</strong>：20 步 × 双前向 = 40 NFE，40/6 ≈ 6.67 倍（对应“6~7 倍”）；视觉 98.8% + 音频 1.2% = 100%；高噪 46% → 中低噪 3% 约 15 倍衰减；多一次无条件前向 ≈ 单步耗时 +50%；16 个 seed 的多样性统计。</li>
+    <li><strong>未独立核实</strong>：社区工具状态、PR / issue 进度、模型卡原话、第三方实测数字（46% / 3%、2.92× / 0.37、issue #1735 状态、各 adapter 是否存在等）均为源笔记转述，我没有打开逐条对照。文中“本轮未核到”“证据等级”等字样即源笔记原有判断。</li>
+  </ul>
+</div>
+
+</div>
+</body>
+</html>

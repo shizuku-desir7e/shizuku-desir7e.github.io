@@ -1,0 +1,420 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="按因果链重排的 SolarRenderer 数据集构造笔记：为什么事后提取的结构条件不够，136K 条四元组语料如何统一，八个数据源如何分工，两道质检怎么排除错位和过粗，六段式提示词如何定义保留规则，以及为什么这一切最终支撑四步渲染。">
+<title>SolarRenderer: Few-Step Generative Reference Rendering 1.数据集构造</title>
+<style>
+  :root {
+    --text: #1f2328;
+    --muted: #59636e;
+    --bg: #ffffff;
+    --surface: #f6f8fa;
+    --border: #d1d9e0;
+    --accent: #0969da;
+    --accent-soft: #ddf4ff;
+    --code-bg: #1f2328;
+    --code-text: #e6edf3;
+    --warn: #9a6700;
+    --warn-bg: #fff8c5;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+                 "Hiragino Sans GB", "Microsoft YaHei", "Source Han Sans SC",
+                 "Noto Sans CJK SC", sans-serif;
+    font-size: 17px;
+    line-height: 1.85;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 780px; margin: 0 auto; padding: 56px 24px 120px; }
+  header.post-header {
+    margin-bottom: 28px;
+    padding-bottom: 28px;
+    border-bottom: 1px solid var(--border);
+  }
+  header.post-header .kicker {
+    font-size: 13px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--accent);
+    font-weight: 600;
+    margin-bottom: 12px;
+  }
+  header.post-header .kicker a { color: inherit; }
+  header.post-header .kicker a:hover { text-decoration: none; opacity: 0.75; }
+  h1 { font-size: 34px; line-height: 1.3; margin: 0 0 18px; letter-spacing: -0.01em; }
+  .lede { font-size: 18px; color: var(--muted); line-height: 1.8; margin: 0; }
+  h2 { font-size: 25px; line-height: 1.4; margin: 56px 0 18px; padding-top: 12px; letter-spacing: -0.01em; }
+  h3 { font-size: 19px; line-height: 1.5; margin: 34px 0 12px; color: #2b3138; }
+  p { margin: 0 0 18px; }
+  strong { font-weight: 700; }
+  em { font-style: normal; color: var(--muted); }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol { margin: 0 0 20px; padding-left: 26px; }
+  li { margin-bottom: 9px; }
+  li > ul, li > ol { margin-top: 9px; margin-bottom: 4px; }
+  code {
+    font-family: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+    font-size: 0.88em;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    padding: 1px 5px;
+  }
+  blockquote {
+    margin: 24px 0;
+    padding: 14px 20px;
+    background: var(--surface);
+    border-left: 4px solid var(--accent);
+    border-radius: 0 8px 8px 0;
+    color: #2b3138;
+  }
+  blockquote p:last-child { margin-bottom: 0; }
+  .callout {
+    margin: 24px 0;
+    padding: 16px 20px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+  }
+  .callout.warn { background: var(--warn-bg); border-color: #eac54f; }
+  .callout .label {
+    display: block;
+    font-size: 12.5px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    margin-bottom: 8px;
+    color: var(--accent);
+  }
+  .callout.warn .label { color: var(--warn); }
+  .callout ul { margin-bottom: 0; }
+  figure { margin: 26px 0; }
+  figure img {
+    display: block;
+    max-width: 100%;
+    height: auto;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--surface);
+  }
+  figcaption { color: var(--muted); font-size: 14.5px; margin-top: 10px; }
+  table { width: 100%; border-collapse: collapse; margin: 26px 0; font-size: 15px; line-height: 1.6; }
+  thead th {
+    background: var(--surface);
+    text-align: left;
+    font-weight: 700;
+    color: #2b3138;
+    border-bottom: 2px solid var(--border);
+    padding: 11px 13px;
+    white-space: nowrap;
+  }
+  tbody td { border-bottom: 1px solid var(--border); padding: 10px 13px; vertical-align: top; }
+  tbody tr:nth-child(even) { background: #fbfcfd; }
+  tbody tr:hover { background: var(--accent-soft); }
+  td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .toc {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 20px 24px;
+    margin: 36px 0 8px;
+    font-size: 15.5px;
+  }
+  .toc .toc-title {
+    font-size: 12.5px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 10px;
+  }
+  .toc ol { margin: 0; padding-left: 22px; }
+  .toc li { margin-bottom: 5px; }
+  @media (max-width: 640px) {
+    .wrap { padding: 36px 18px 80px; }
+    h1 { font-size: 27px; }
+    h2 { font-size: 22px; }
+    body { font-size: 16px; }
+    table { font-size: 13.5px; display: block; overflow-x: auto; white-space: nowrap; }
+    thead th, tbody td { white-space: normal; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="post-header">
+  <div class="kicker"><a href="/">← shizuku-desir7e 的博客</a></div>
+  <h1>SolarRenderer: Few-Step Generative Reference Rendering 1.数据集构造</h1>
+  <p class="lede">
+    给定场景的灰盒、语义分割图或骨骼动画，再给一张决定外观的首帧，模型如何在四步去噪内渲染出结构和运动都对齐的视频？答案的关键不在模型结构，而在一套把结构视频、首帧、文本和成品视频严格对齐的数据工程。
+  </p>
+</header>
+
+<div class="callout">
+  <span class="label">资料</span>
+  <ul>
+    <li>论文：<a href="https://arxiv.org/abs/2610.28630" target="_blank" rel="noopener">SolarRenderer: Few-Step Generative Reference Rendering</a>（arXiv:2610.28630）</li>
+    <li>项目：<a href="https://github.com/Enderfga/SolarRenderer" target="_blank" rel="noopener">github.com/Enderfga/SolarRenderer</a></li>
+    <li>数据集：<a href="https://huggingface.co/datasets/Enderfga/SolarRenderer-Data" target="_blank" rel="noopener">Enderfga/SolarRenderer-Data</a></li>
+  </ul>
+</div>
+
+<h2>一篇数据工程笔记</h2>
+<p>给定一个场景的灰盒、语义分割图或骨骼动画，再给一张决定“长相”的首帧，模型能不能在四步去噪内渲染出一段运动和结构都对得上的视频？</p>
+
+<p>SolarRenderer 给出的答案是：能，但关键不在模型结构多复杂。它冻结 MiniMax-H3 33B 主干，用两个轻量 LoRA 完成结构控制和四步加速；真正把这件事撑起来的，是一套把“结构视频、首帧、文本、成品视频”严格对齐的数据工程。理解这套数据，先要理解它为什么不能靠现成视频随便配一个 Canny 图凑数。</p>
+
+<nav class="toc">
+  <div class="toc-title">目录</div>
+  <ol>
+    <li><a href="#s1">为什么普通“视频+边缘图”不够</a></li>
+    <li><a href="#s2">数据的单位：四条对齐的轨道</a></li>
+    <li><a href="#s3">规模与格式</a></li>
+    <li><a href="#s4">八个数据源的分工</a></li>
+    <li><a href="#s5">两道质检</a></li>
+    <li><a href="#s6">提示词是一份机器可读的合同</a></li>
+    <li><a href="#s7">双轨评测集</a></li>
+    <li><a href="#s8">为什么服务于四步渲染</a></li>
+    <li><a href="#s9">收束</a></li>
+    <li><a href="#s10">附：迁移提醒</a></li>
+  </ol>
+</nav>
+
+<h2 id="s1">一、先问问题：为什么普通“视频+边缘图”不够</h2>
+<p>自监督或弱监督地做结构到视频生成，最省事的做法是：拿一堆真实视频，逐帧跑 Canny、Depth 或 Pose 估计器，把结果当作条件，把原视频当作目标。</p>
+
+<p>问题是，这种“事后提取”的条件与目标之间存在天然的错位风险：</p>
+<ul>
+  <li>估计器可能漏检、误检，边缘和真实几何不一致；</li>
+  <li>后处理会让条件帧与视频帧在时间上错开半拍；</li>
+  <li>条件太粗糙，只保留了大轮廓，无法约束逐帧运动。</li>
+</ul>
+
+<p>模型在这些样本上训练，等于被要求学习一个本身就不严格成立的映射。到了推理阶段，它看到的干净结构条件与训练时的错位条件不是一回事，于是出现边缘模糊、动作拖影、跟随不准。</p>
+
+<p>SolarRenderer 的第一个选择因此很明确：<strong>不把结构当作视频的附属标注，而是把结构当作渲染管线的原生输出</strong>。</p>
+
+<h2 id="s2">二、数据的单位：不是“视频”，而是四条对齐的轨道</h2>
+
+<figure>
+  <img src="solarrenderer-dataset-viewer.webp" alt="SolarRenderer 数据集查看器中的一条样本：成品视频、结构视频、首帧和 JSON 元数据">
+  <figcaption>数据集中的一条样本：成品视频 <code>render.mp4</code>、结构视频 <code>condition.mp4</code>、首帧 <code>first_frame.png</code> 和一条六段式 prompt。</figcaption>
+</figure>
+
+<p>每条训练样本包含四样东西：</p>
+<ol>
+  <li><strong>成品视频 <code>render.mp4</code></strong>：目标渲染结果；</li>
+  <li><strong>结构视频 <code>condition.mp4</code></strong>：逐帧给出布局、运动与相机；</li>
+  <li><strong>首帧 <code>first_frame.png</code></strong>：决定材质、颜色、光照和整体画风；</li>
+  <li><strong>文本 <code>prompt</code></strong>：说明输入是什么、哪些信息要保留、要生成什么。</li>
+</ol>
+
+<p>这是一种四元组对齐语料，而不是普通的文本到视频数据。它服务的任务是：</p>
+<blockquote><p>结构视频 + 首帧 + 文本 → 成品视频</p></blockquote>
+
+<p>用涂色书类比：结构视频是印好的轮廓线，首帧是你选的彩笔风格，文本是“今天画雨夜的”，成品视频是填完色后的连续画面。</p>
+
+<p>这套设计把两件事分开了：</p>
+<ul>
+  <li><strong>布局、体积、相机、人物轨迹</strong>由结构视频锁定；</li>
+  <li><strong>材质、颜色、光照、画风</strong>由首帧和文本决定。</li>
+</ul>
+
+<p>所以同一段灰盒视频，只要换首帧，就能变成乐高小镇、水墨小镇、霓虹小镇、黏土小镇或照片级小镇。结构不变，世界改变。这也是 SolarRenderer 能迁移到点云、线框、手绘等未见结构的根源：它学的是“如何遵循结构”，而不是“某种结构长什么样”。</p>
+
+<h2 id="s3">三、规模与格式：先统一形状，再谈语义</h2>
+<p>论文中的训练集包含 <strong>136K 条片段，约 243 小时视频</strong>。每条片段被统一裁切为：</p>
+<ul>
+  <li><strong>158 帧</strong></li>
+  <li><strong>24 fps</strong></li>
+  <li><strong>768p</strong>，附录中写作 1344×768</li>
+  <li>约 <strong>6.58 秒</strong></li>
+</ul>
+
+<p>统一时间长度和分辨率不是形式主义。结构视频和成品视频必须在时间轴上逐帧对齐，首帧又必须对应成品视频的第 0 帧；如果每条样本的长度、帧率、裁切方式不同，后面所有“逐帧跟随”的监督都会掺入噪声。</p>
+
+<p>论文中的训练样本混合四种输入组合：</p>
+
+<table>
+  <thead><tr><th>输入组合</th><th class="num">占比</th></tr></thead>
+  <tbody>
+    <tr><td>结构 + 首帧 + 文本</td><td class="num">67.1%</td></tr>
+    <tr><td>仅结构 + 文本</td><td class="num">16.7%</td></tr>
+    <tr><td>仅首帧 + 文本</td><td class="num">13.2%</td></tr>
+    <tr><td>仅文本</td><td class="num">2.9%</td></tr>
+  </tbody>
+</table>
+
+<p>这不是随手做的数据增强。模型必须学会在不同条件缺失时仍然工作，否则一旦推理时用户只给结构或只给首帧，模型就会遇到训练分布里没见过的输入形态。</p>
+
+<p>一个容易忽略的细节是：这些组合在数据集索引里就被明确记录，提示词也按实际输入组合生成。不是训练时在 DataLoader 里把张量置零，却让文本继续引用已经不存在的 <code>&lt;Video 1&gt;</code> 或首帧。否则模型会学到“文本说有参考，但输入其实没有”的冲突。</p>
+
+<h2 id="s4">四、八个数据源：按功能分工，而不是按数量堆料</h2>
+<p>论文使用了八个来源。它们不是平等的“视频素材”，而是在数据系统里承担三种不同职责。</p>
+
+<table>
+  <thead>
+    <tr><th>层级</th><th>数据源</th><th>提供什么</th><th>在训练中的作用</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>引擎原生同步导出</td><td>Magpie</td><td>Unreal Engine 游玩录屏 + 同步灰盒</td><td>锁布局、大几何、角色动作和机位</td></tr>
+    <tr><td>引擎原生同步导出</td><td>CARLA</td><td>驾驶场景 + 语义分割</td><td>锁类别空间分布，不提供外观</td></tr>
+    <tr><td>引擎原生同步导出</td><td>UnrealZoo</td><td>UE5 场景 + 物体掩码与骨骼</td><td>给多实例边界和关节运动</td></tr>
+    <tr><td>引擎原生同步导出</td><td>Engine Recordings</td><td>共享时间戳的深度、掩码、相机位姿、骨骼</td><td>近场深度灰阶，强调近处几何</td></tr>
+    <tr><td>引擎原生同步导出</td><td>Blender</td><td>动画场景 + 白盒</td><td>补非写实动画和角色运动</td></tr>
+    <tr><td>真实视频三维重构</td><td>YouTube 单主角视频</td><td>GVHMR 拟合 SMPL，VGGT 和 Depth Anything 3 提供相机与深度</td><td>补自然人体动作，只锁姿态与位移</td></tr>
+    <tr><td>高画质纯外观</td><td>WildWorld、OmniWorld</td><td>3A 游戏画面，仅取首帧</td><td>注入复杂光影、粒子和高审美材质</td></tr>
+  </tbody>
+</table>
+
+<p>这里的逻辑不是“数据越多越好”，而是<strong>不同来源解决不同短板</strong>：</p>
+<ul>
+  <li>引擎导出的结构最干净，但材质和光影单一；</li>
+  <li>真实视频动作自然，但结构需要从视频里重构；</li>
+  <li>3A 游戏画面好看，但结构标注与帧贴合不够，不能拿来当严格的逐帧条件。</li>
+</ul>
+
+<p>于是 WildWorld 和 OmniWorld 被分流为“仅提供首帧外观”的样本。它们贡献审美分布，但不参与结构控制监督。这是整套构造中最重要的一次取舍：<strong>宁可少用一种漂亮数据，也不让不严格对齐的条件污染结构控制。</strong></p>
+
+<h2 id="s5">五、两道质检：先排除错位，再排除过粗</h2>
+<p>论文把结构条件失效分成两类：一类是目标在时间或空间上错位，另一类是虽然对齐但太粗糙，无法描述目标。</p>
+
+<p>对应两道前置检查：</p>
+
+<h3>1. 时空一致性审计</h3>
+<p>在时间上，计算条件视频运动与目标视频运动在一帧帧偏移窗口下的互相关。如果相关峰不在零偏移，说明存在固定延迟或掉帧漂移，这类片段会被删掉。</p>
+
+<p>在空间上，比较条件边缘在目标帧中的召回率，并与水平镜像后的条件比较。正确的条件应比镜像条件召回更多边缘；如果没有这个差距，就认为空间上没对齐。</p>
+
+<p>此外还会过滤近重复、过暗、低对比度、条件覆盖面积太小的片段，并在每个来源进入训练前做人工抽查。</p>
+
+<h3>2. 粒度充分性审计</h3>
+<p>结构不仅要对齐，还要有足够的信息量。论文提到，早期使用把身体部位和物体画成粗框的代理，虽然时序同步，但漏掉了大量场景几何，模型无法学到它要跟随的形状。</p>
+
+<p>于是近场深度被改成灰阶阴影，30 米以外的区域和天空统一置黑。这样既保留了近处几何起伏，又避免更细的块代理带来的闪烁。</p>
+
+<p>一句话：<strong>第一道检查保证“位置对”，第二道检查保证“信息够”。</strong></p>
+
+<h2 id="s6">六、提示词不是文案，而是一份机器可读的合同</h2>
+<p>SolarRenderer 的 caption 采用六段式结构：</p>
+<ol>
+  <li><code>subject_definitions</code>：定义输入分别是什么；</li>
+  <li><code>summary</code>：任务前缀和一句话总纲；</li>
+  <li><code>retention_analysis</code>：哪些属性从哪个输入保留，哪些不能照抄；</li>
+  <li><code>detailed_description</code>：逐时段描述目标视频；</li>
+  <li><code>overall_soundscape</code>：画内环境声；</li>
+  <li><code>non_diegetic_music</code>：画外配乐。</li>
+</ol>
+
+<p>它读起来像散文，但每一段都有明确职能。可以类比成一份函数定义：输入定义是函数签名，总纲是注释，保留规则是类型约束，详细分镜是实现体，两个音频段是可选参数。</p>
+
+<h3>为什么 <code>&lt;Video 1&gt;</code> 这种代号很重要</h3>
+<p>不写“那张彩色色块图”，而写 <code>&lt;Video 1&gt;</code>。全文出现十几次，每次都精确指向同一份输入。自然语言里的“那张图”有歧义，模型可能误以为是首帧；代号消除了歧义，也让提示词可以被程序拼接。</p>
+
+<h3>为什么必须写出“不要照抄什么”</h3>
+<p>以语义分割图为例，紫色块代表车，但车不是紫色的。如果提示词不明说“平涂的类别颜色不出现在成品中”，模型很可能把条件的表现形式当成真实外观。</p>
+
+<p>这是多模态条件生成里非常典型的一类失败：<strong>模型分不清“条件的表现形式”和“条件所指的内容”。</strong> <code>retention_analysis</code> 就是把这件事显式写死。</p>
+
+<h3>固定模板与自由生成各管一段</h3>
+<p>论文明确区分了两种填充方式：</p>
+<ul>
+  <li><strong>固定模板</strong>负责 <code>subject_definitions</code>、<code>summary</code> 的任务前缀和 <code>retention_analysis</code>。同一种结构类型永远使用同一句描述；</li>
+  <li><strong>Kimi K2.6</strong> 在观看目标视频后写 <code>summary</code> 主体、<code>detailed_description</code>、<code>overall_soundscape</code> 和 <code>non_diegetic_music</code>。</li>
+</ul>
+
+<p>这使结构身份稳定，又让场景细节足够丰富。同一结构无论出现在哪条样本里，模型听到的定义都一致；不同场景的外观和动作则由模型生成的具体描述补充。</p>
+
+<h3>六道硬校验</h3>
+<p>生成后的 caption 必须通过校验才允许入库：</p>
+<ul>
+  <li>六个字段齐全；</li>
+  <li>只能出现当前输入组合允许出现的参考标签；</li>
+  <li>正文主体在 350–500 个英文单词之间；</li>
+  <li>引号之外不得出现中文字符；</li>
+  <li>分镜编号和时间戳严格递增；</li>
+  <li>若提供首帧，第一个镜头必须从该参考开始。</li>
+</ul>
+
+<p>失败会重新生成，最多重试三次。这里的重点不是“文案优美”，而是防止脏标注入库：文本里引用了不存在的参考，或提示词与实际输入矛盾，都会直接变成训练噪声。</p>
+
+<h2 id="s7">七、评测集怎么造：既要“能对账”，也要“能泛化”</h2>
+<p>SolarRenderer 构造了两套互补的测试集。</p>
+
+<h3>分布内留出集：53 条</h3>
+<p>来自 Magpie、CARLA、UnrealZoo 和自采近景深度等训练来源，但与训练集不共享录制、场景或地图，并且每条都有真值视频。它回答的是：模型对训练里见过的结构，能不能忠实渲染？</p>
+
+<h3>泛化基准：208 例</h3>
+<p>由 <strong>57 条结构视频</strong>扩展出 <strong>208 个用例</strong>，覆盖 <strong>16 种结构表征</strong>，其中 <strong>11 种训练中没见过</strong>，包括铅笔分镜、儿童蜡笔画、点云、体素、线框等。未见结构子集的比较在 <strong>74 个用例</strong>上进行。</p>
+
+<p>这个基准没有真值视频，因为它测试的不是“像素级复原”，而是“面对一种全新结构，模型还能不能遵循布局和运动”。因此它更适合用偏好评分和自动指标组合评估。</p>
+
+<p>真正巧妙的地方在于：同一条结构视频的第 0 帧可以被重绘成不同画风，从而在严格固定底层运动的前提下，单独检验外观迁移能力。这样才能把“结构跟得准不准”和“画风变得好不好”分开，而不是混成一个总分。</p>
+
+<div class="callout warn">
+  <span class="label">未核实</span>
+  <p>源笔记把首帧重绘工具写成了 Nano Banana，但我没有在论文全文可访问文本中找到这一名称；因此这里只保留“重绘首帧”这一方法思想，不把具体工具名当作已核实事实。</p>
+</div>
+
+<h2 id="s8">八、为什么这一切服务于“四步渲染”</h2>
+<p>SolarRenderer 的加速部分不是从零训练一个四步学生，而是从同主干预训练的四步 LoRA 出发。它把两个 LoRA 分开：</p>
+<ul>
+  <li>控制 LoRA 决定“如何遵循结构”；</li>
+  <li>加速 LoRA 决定“如何用四步走到结果”。</li>
+</ul>
+
+<p>训练加速时冻结控制 LoRA，只更新加速 LoRA。原因是：如果加速目标也能更新控制适配器，它就会顺手改变结构跟随方式，把已经学好的控制弄坏。</p>
+
+<p>更微妙的是，直接用普通 distribution matching 蒸馏会把学生拉回教师的结果，而全步教师本身在这里是偏糊的。于是作者加入结构引导：放大教师输出中由结构条件带来的差异，让学生朝着“轮廓、布局、人物位置更明确”的方向走。</p>
+
+<p>结果是一个 158 帧片段在单卡上用四步去噪约 209 秒完成，相比 50 步的 2562 秒快 12.3 倍，同时保留结构控制。</p>
+
+<p>回到数据集：如果没有高度对齐的结构视频，这种“结构引导”就无从谈起；如果没有首帧锁定外观，四步里也没有足够预算去重新猜材质；如果没有六段式提示词把“哪些照抄、哪些不要照抄”写死，模型会在少步采样里把条件形式误当成目标外观。</p>
+
+<p><strong>四步渲染不是数据集的附属结果，而是对数据集质量的集中检验。</strong></p>
+
+<h2 id="s9">九、收束：这套数据集真正做对了什么</h2>
+<p>把整条链串起来：</p>
+<ol>
+  <li><strong>问题定义</strong>：要做结构到视频，不是普通文生视频；</li>
+  <li><strong>数据单位</strong>：结构视频、首帧、文本、成品视频四者对齐；</li>
+  <li><strong>来源分工</strong>：引擎提供干净结构，真实视频补人体动作，3A 游戏只补外观；</li>
+  <li><strong>质量控制</strong>：先查时空对齐，再查粒度是否够；</li>
+  <li><strong>条件训练</strong>：四种输入组合都显式记录，提示词与输入一致；</li>
+  <li><strong>文本契约</strong>：六段式 prompt 固定结构身份与保留规则；</li>
+  <li><strong>评测设计</strong>：分布内留出集看保真，未见结构基准看泛化；</li>
+  <li><strong>最终回报</strong>：四步渲染能成立，因为上游已经把“该跟随什么、该脑补什么、不该照抄什么”讲清楚。</li>
+</ol>
+
+<p>一句话总结：</p>
+<blockquote><p><strong>结构视频负责摆位，首帧负责定妆，提示词负责讲戏；数据集工程负责让这三者不打架。</strong></p></blockquote>
+
+<p>对想复现或迁移这套方法的人，最值得抄的不是某一段提示词，而是三条原则：</p>
+<ul>
+  <li>条件与目标必须原生对齐，不要事后凑配对；</li>
+  <li>条件的表现形式和条件所指内容必须分开写清楚；</li>
+  <li>少步生成里，任何上游模糊都会被放大，数据质量不是“越高越好”，而是必须按误差类型逐项治理。</li>
+</ul>
+
+<h2 id="s10">附：写进自己项目时的两个提醒</h2>
+<p>源笔记中还包含一段关于 MiniMax-H3 原生 T2VA 与 SolarRenderer 六段式 prompt 的工程区分。按笔记的约定：</p>
+<ul>
+  <li>SolarRenderer 的六段式（含 <code>subject_definitions</code> 与 <code>retention_analysis</code>）对应带参考媒体槽位的 Ref2VA；</li>
+  <li>纯文生音视频的 T2VA 应沿用三段式：<code>integrated_multimodal_description</code> + <code>overall_soundscape</code> + <code>non_diegetic_music</code>；</li>
+  <li>不要把 Ref2VA 专属的参考指代字段塞进没有参考槽位的 T2VA，否则会引入悬空的参考指令。</li>
+</ul>
+
+<p>这部分属于源笔记记录的工程约定，不是我从论文正文中核实出的结论，迁移时需要按自己实际使用的模型和接口重新确认。</p>
+
+</div>
+</body>
+</html>

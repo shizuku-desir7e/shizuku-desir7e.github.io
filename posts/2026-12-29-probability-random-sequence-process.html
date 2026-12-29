@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="概率论思考题解答：随机变量序列与随机过程分别是怎样的映射，二者特殊与一般的关系，以及如何用有限维分布族、样本轨道与数字特征来刻画它们。">
+<title>概率论思考题解答：随机变量序列与随机过程的映射视角</title>
+<script>
+  MathJax = {
+    tex: {
+      inlineMath: [['$', '$'], ['\\(', '\\)']],
+      displayMath: [['$$', '$$'], ['\\[', '\\]']]
+    }
+  };
+</script>
+<script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+<style>
+  :root {
+    --text: #1f2328;
+    --muted: #59636e;
+    --bg: #ffffff;
+    --surface: #f6f8fa;
+    --border: #d1d9e0;
+    --accent: #0969da;
+    --accent-soft: #ddf4ff;
+    --warn-bg: #fff8c5;
+    --warn: #9a6700;
+    --ok-bg: #dafbe1;
+    --ok: #1a7f37;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+                 "Hiragino Sans GB", "Microsoft YaHei", "Source Han Sans SC",
+                 "Noto Sans CJK SC", sans-serif;
+    font-size: 17px;
+    line-height: 1.85;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 780px; margin: 0 auto; padding: 56px 24px 120px; }
+  header.post-header {
+    margin-bottom: 40px;
+    padding-bottom: 28px;
+    border-bottom: 1px solid var(--border);
+  }
+  header.post-header .kicker {
+    font-size: 13px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--accent);
+    font-weight: 600;
+    margin-bottom: 12px;
+  }
+  header.post-header .kicker a { color: inherit; }
+  header.post-header .kicker a:hover { text-decoration: none; opacity: 0.75; }
+  h1 { font-size: 34px; line-height: 1.3; margin: 0 0 18px; letter-spacing: -0.01em; }
+  .lede { font-size: 18px; color: var(--muted); line-height: 1.8; margin: 0; }
+  h2 { font-size: 25px; line-height: 1.4; margin: 56px 0 18px; padding-top: 12px; letter-spacing: -0.01em; }
+  h3 { font-size: 17px; line-height: 1.5; margin: 28px 0 10px; color: #2b3138; }
+  p { margin: 0 0 18px; }
+  strong { font-weight: 700; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol { margin: 0 0 20px; padding-left: 26px; }
+  li { margin-bottom: 9px; }
+  .formula {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-left: 4px solid var(--accent);
+    border-radius: 8px;
+    padding: 10px 18px;
+    margin: 18px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  .callout {
+    margin: 24px 0;
+    padding: 16px 20px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: var(--accent-soft);
+    border-left: 4px solid var(--accent);
+  }
+  .callout .label {
+    display: block;
+    font-size: 12.5px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    color: var(--accent);
+    margin-bottom: 8px;
+  }
+  .toc {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 20px 24px;
+    margin: 36px 0 8px;
+    font-size: 15.5px;
+  }
+  .toc .toc-title {
+    font-size: 12.5px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 10px;
+  }
+  .toc ol { margin: 0; padding-left: 22px; }
+  .toc li { margin-bottom: 5px; break-inside: avoid; }
+  @media (max-width: 640px) {
+    .wrap { padding: 36px 18px 80px; }
+    h1 { font-size: 27px; }
+    h2 { font-size: 22px; }
+    body { font-size: 16px; }
+    .formula { text-align: left; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="post-header">
+  <div class="kicker"><a href="/">← shizuku-desir7e 的博客</a></div>
+  <h1>概率论思考题解答：随机变量序列与随机过程的映射视角</h1>
+  <p class="lede">
+    三道思考题串起一个核心问题：随机变量序列和随机过程究竟是怎样的映射，二者是什么关系，又该用什么工具去刻画。答案落在乘积 σ-代数、样本轨道与 Kolmogorov 有限维分布族上。
+  </p>
+</header>
+
+<nav class="toc">
+  <div class="toc-title">目录</div>
+  <ol>
+    <li><a href="#s1">随机变量序列是怎样的映射？</a></li>
+    <li><a href="#s2">随机过程是怎样的映射？</a></li>
+    <li><a href="#s3">二者什么关系？如何刻画它们？</a></li>
+  </ol>
+</nav>
+
+<h2 id="s1">1. 随机变量序列是怎样的映射？</h2>
+<p>设随机变量序列为 $\{X_n\}_{n \ge 1}$（或 $\{X_n\}_{n \in \mathbb{N}}$），它由可数无穷多个随机变量组成。从映射角度看，有两种等价的理解方式：</p>
+
+<h3>（1）到序列空间（乘积空间）的映射</h3>
+<div class="formula">
+\[
+X : \Omega \to \mathbb{R}^{\mathbb{N}}, \quad \omega \mapsto X(\omega) = (X_1(\omega), X_2(\omega), \cdots)
+\]
+</div>
+<p>其中 $\mathbb{R}^{\mathbb{N}}$ 是所有实数列构成的空间，配以乘积 $\sigma$-代数 $\mathcal{B}(\mathbb{R})^{\otimes \mathbb{N}}$。映射 $X$ 可测，当且仅当对每个 $n \ge 1$，分量映射 $X_n : \Omega \to \mathbb{R}$ 都是随机变量（即关于 $\mathcal{F}$ 可测）。</p>
+
+<h3>（2）二元映射视角</h3>
+<p>可视为定义在 $\mathbb{N} \times \Omega$ 上的函数 $X(n, \omega)$：</p>
+<ul>
+  <li>固定 $n$ 时，关于 $\omega$ 可测，即 $X_n(\omega)$ 是随机变量；</li>
+  <li>固定 $\omega$ 时，得到一条离散样本轨道（实数列）$\{X_n(\omega)\}_{n\ge 1}$。</li>
+</ul>
+
+<h2 id="s2">2. 随机过程是怎样的映射？</h2>
+<p>设指标集（通常代表时间或空间参数）为 $T$（可以是离散集，也可以是连续集如 $[0,\infty)$），状态空间为 $\mathbb{R}^d$（或一般可测空间）。随机过程 $\{X_t\}_{t \in T}$ 是定义在 $T \times \Omega$ 上的二元函数：</p>
+<div class="formula">
+\[
+X : T \times \Omega \to \mathbb{R}^d, \quad (t,\omega) \mapsto X(t,\omega) = X_t(\omega)
+\]
+</div>
+<p>满足：对每个固定的 $t \in T$，映射 $\omega \mapsto X_t(\omega)$ 是从 $(\Omega,\mathcal{F})$ 到 $(\mathbb{R}^d, \mathcal{B}(\mathbb{R}^d))$ 的可测映射（即每个 $X_t$ 都是随机变量/随机向量）。</p>
+
+<h3>到路径（函数）空间的映射：</h3>
+<div class="formula">
+\[
+X : \Omega \to (\mathbb{R}^d)^T, \quad \omega \mapsto X(\cdot, \omega)
+\]
+</div>
+<p>其中 $(\mathbb{R}^d)^T$ 是样本轨道（路径）空间，赋予乘积 $\sigma$-代数 $\mathcal{B}(\mathbb{R}^d)^{\otimes T}$。对每个 $\omega$，$t \mapsto X_t(\omega)$ 称为一条<strong>样本路径</strong>。</p>
+<div class="callout">
+  <span class="label">注</span>
+  <p style="margin:0;">若要求轨道具有连续性或右连左极（càdlàg）等正则性，通常将其看作到函数空间 $C(T)$ 或 $D(T)$ 上的可测映射，并赋予相应的 Borel $\sigma$-代数。</p>
+</div>
+
+<h2 id="s3">3. 二者什么关系？如何刻画它们？</h2>
+
+<h3>（1）二者的关系</h3>
+<ul>
+  <li><strong>特殊与一般的关系：</strong>随机变量序列是随机过程的<strong>特例</strong>，对应指标集 $T = \mathbb{N}$（或 $\mathbb{Z}$）的<strong>离散时间随机过程</strong>；而随机过程是随机变量序列的推广，指标集 $T$ 可以是任意集合（尤其是连续时间 $T = [0, \infty)$）。</li>
+  <li><strong>映射空间的关系：</strong>随机变量序列对应路径空间 $\mathbb{R}^{\mathbb{N}}$；一般随机过程对应 $\mathbb{R}^T$。当 $T$ 不可数时，$\mathbb{R}^T$ 中的轨道可能非常不规则（甚至不可测），因此需要结合函数空间或轨道正则性讨论。</li>
+  <li><strong>从有限维到无穷维：</strong>一维随机变量对应 $\Omega \to \mathbb{R}$，$n$ 维随机向量对应 $\Omega \to \mathbb{R}^n$，随机变量序列与随机过程则是 $\Omega \to \mathbb{R}^\infty$ 或 $\Omega \to \mathbb{R}^T$ 的无穷维映射。</li>
+</ul>
+
+<h3>（2）如何刻画它们</h3>
+<ol>
+  <li>
+    <strong>有限维分布族（核心概率刻画）：</strong><br>
+    对任意有限个指标 $t_1, t_2, \dots, t_k \in T$，定义联合累积分布函数：
+    <div class="formula">
+      \[
+F_{t_1,\dots,t_k}(x_1,\dots,x_k) = P\{X_{t_1} \le x_1, X_{t_2} \le x_2, \dots, X_{t_k} \le x_k\}
+\]
+    </div>
+    <ul>
+      <li>对随机变量序列：指标取 $n_1,\dots,n_k \in \mathbb{N}$；</li>
+      <li>对随机过程：指标取 $t_1,\dots,t_k \in T$。</li>
+    </ul>
+    这族有限维分布需满足<strong>相容性条件</strong>（Kolmogorov 相容性定理）。由 <strong>Kolmogorov 扩张定理</strong>，相容的有限维分布族在乘积空间上唯一确定一个概率测度，从而在分布意义下刻画随机变量序列或随机过程。
+  </li>
+  <li>
+    <strong>样本轨道（路径）刻画：</strong><br>
+    固定 $\omega \in \Omega$，函数 $t \mapsto X_t(\omega)$ 描述了过程的一次具体实现。有限维分布只能确定“有限维分布意义下”的过程；若需区分轨道性质（如连续性、可微性、跳跃性），还需在特定路径空间上刻画（例如布朗运动由连续轨道 + 独立平稳增量刻画）。
+  </li>
+  <li>
+    <strong>数字特征与特殊结构刻画：</strong><br>
+    <ul>
+      <li>对二阶过程（序列）：均值函数 $m(t)=E[X_t]$ 与协方差函数 $R(s,t)=\text{Cov}(X_s, X_t)$；</li>
+      <li>特殊过程类型：如高斯过程完全由均值函数和协方差函数刻画；马尔可夫过程由转移概率/转移核刻画；平稳过程由自相关函数/谱密度刻画。</li>
+    </ul>
+  </li>
+</ol>
+
+</div>
+</body>
+</html>

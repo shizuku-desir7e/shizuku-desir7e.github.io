@@ -1,0 +1,480 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="马尔可夫链例题与课后习题完整解答：例题 3.12–3.29（非周期性、常返类、Wielandt 图与混合时间界、多遍历集合极限）与习题 1–13（三步概率、常返瞬态周期、天气演化、双球瓮、连续正面、首次到达时间、雨伞问题、循环矩阵极限、群体演化）。">
+<title>马尔可夫链：例题与课后习题完整解答</title>
+<script>
+  MathJax = {
+    tex: {
+      inlineMath: [['$', '$'], ['\\(', '\\)']],
+      displayMath: [['$$', '$$'], ['\\[', '\\]']]
+    }
+  };
+</script>
+<script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+<style>
+  :root {
+    --text: #1f2328;
+    --muted: #59636e;
+    --bg: #ffffff;
+    --surface: #f6f8fa;
+    --border: #d1d9e0;
+    --accent: #0969da;
+    --accent-soft: #ddf4ff;
+    --ok-bg: #eefaf0;
+    --ok: #1a7f37;
+    --ok-border: #8fd19e;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+                 "Hiragino Sans GB", "Microsoft YaHei", "Source Han Sans SC",
+                 "Noto Sans CJK SC", sans-serif;
+    font-size: 17px;
+    line-height: 1.85;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 780px; margin: 0 auto; padding: 56px 24px 120px; }
+  header.post-header {
+    margin-bottom: 40px;
+    padding-bottom: 28px;
+    border-bottom: 1px solid var(--border);
+  }
+  header.post-header .kicker {
+    font-size: 13px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--accent);
+    font-weight: 600;
+    margin-bottom: 12px;
+  }
+  header.post-header .kicker a { color: inherit; }
+  header.post-header .kicker a:hover { text-decoration: none; opacity: 0.75; }
+  h1 { font-size: 34px; line-height: 1.3; margin: 0 0 18px; letter-spacing: -0.01em; }
+  .lede { font-size: 18px; color: var(--muted); line-height: 1.8; margin: 0; }
+  h2 { font-size: 25px; line-height: 1.4; margin: 56px 0 18px; padding-top: 12px; letter-spacing: -0.01em; }
+  h3 { font-size: 17px; line-height: 1.5; margin: 28px 0 10px; color: #2b3138; }
+  p { margin: 0 0 18px; }
+  strong { font-weight: 700; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol { margin: 0 0 20px; padding-left: 26px; }
+  li { margin-bottom: 9px; }
+  .formula {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-left: 4px solid var(--accent);
+    border-radius: 8px;
+    padding: 10px 18px;
+    margin: 18px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  .question-box {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-left: 4px solid var(--muted);
+    border-radius: 0 10px 10px 0;
+    padding: 14px 20px;
+    margin: 18px 0;
+  }
+  .question-box .label {
+    display: block;
+    font-size: 12.5px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    color: var(--muted);
+    margin-bottom: 8px;
+  }
+  .answer-box {
+    background: var(--ok-bg);
+    border: 1px solid var(--ok-border);
+    border-left: 4px solid var(--ok);
+    border-radius: 0 10px 10px 0;
+    padding: 14px 20px;
+    margin: 0 0 28px;
+  }
+  .answer-box .label {
+    display: block;
+    font-size: 12.5px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    color: var(--ok);
+    margin-bottom: 8px;
+  }
+  .question-box p:last-child, .answer-box p:last-child,
+  .question-box ul:last-child, .answer-box ul:last-child { margin-bottom: 0; }
+  .answer-box .formula { background: var(--bg); }
+  .toc {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 20px 24px;
+    margin: 36px 0 8px;
+    font-size: 15.5px;
+  }
+  .toc .toc-title {
+    font-size: 12.5px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 10px;
+  }
+  .toc ol { margin: 0; padding-left: 22px; columns: 2; column-gap: 28px; }
+  .toc li { margin-bottom: 5px; break-inside: avoid; }
+  @media (max-width: 640px) {
+    .wrap { padding: 36px 18px 80px; }
+    h1 { font-size: 27px; }
+    h2 { font-size: 22px; }
+    body { font-size: 16px; }
+    .formula { text-align: left; }
+    .toc ol { columns: 1; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="post-header">
+  <div class="kicker"><a href="/">← shizuku-desir7e 的博客</a></div>
+  <h1>马尔可夫链：例题与课后习题完整解答</h1>
+  <p class="lede">
+    例题 3.12–3.29 覆盖非周期性、有限链常返类、Wielandt 图与混合时间界、多遍历集合的极限；习题 1–13 覆盖三步概率、常返/瞬态与周期、天气分布演化、双球瓮、连续正面、平均首次到达时间、模式博弈、雨伞问题、循环矩阵极限与群体积极/消极演化。每题分「题目」与「解答」两块。
+  </p>
+</header>
+
+<nav class="toc">
+  <div class="toc-title">目录</div>
+  <ol>
+    <li><a href="#ex-3-12">例题 3.12：\(P_{ii}>0\) 非周期</a></li>
+    <li><a href="#ex-3-13">例题 3.13：有限链常返类存在性</a></li>
+    <li><a href="#ex-3-14">例题 3.14：单链唯一常返类</a></li>
+    <li><a href="#ex-3-16">例题 3.16：Wielandt 图推广</a></li>
+    <li><a href="#ex-3-17">例题 3.17：含瞬态的界</a></li>
+    <li><a href="#ex-3-18">例题 3.18：最小环 \(\tau\) 的界</a></li>
+    <li><a href="#ex-3-29">例题 3.29：多遍历集合的极限</a></li>
+    <li><a href="#prob-1">习题 1：三步概率计算</a></li>
+    <li><a href="#prob-2">习题 2：常返/瞬态与周期</a></li>
+    <li><a href="#prob-3">习题 3：图链分类与周期</a></li>
+    <li><a href="#prob-4">习题 4：P1/P2 分类与连通</a></li>
+    <li><a href="#prob-5">习题 5：天气分布演化</a></li>
+    <li><a href="#prob-6">习题 6：双球瓮模型</a></li>
+    <li><a href="#prob-7">习题 7：9 球入 8 瓮</a></li>
+    <li><a href="#prob-8">习题 8：连续 3 次正面</a></li>
+    <li><a href="#prob-9">习题 9：平均首次到达时间</a></li>
+    <li><a href="#prob-10">习题 10：模式博弈公平性</a></li>
+    <li><a href="#prob-11">习题 11：雨伞问题</a></li>
+    <li><a href="#prob-12">习题 12：循环矩阵极限</a></li>
+    <li><a href="#prob-13">习题 13：群体积极/消极演化</a></li>
+  </ol>
+</nav>
+
+<h2 id="ex-3-12">【例题 3.12】</h2>
+<div class="question-box">
+  <span class="label">题目</span>
+  <p>假设 \([P]\) 是一个有限状态马尔可夫链的转移矩阵，状态 \(i\) 是一个常返态。证明如果 \(P_{ii}>0\)，则状态 \(i\) 是非周期的。</p>
+</div>
+<div class="answer-box">
+  <span class="label">解答</span>
+  <p>设状态 \(i\) 的周期为 \(d(i)=\gcd\{n\ge 1:P_{ii}^{(n)}>0\}\)。已知 \(P_{ii}>0\)，即 \(P_{ii}^{(1)}>0\)，故 \(1\) 属于返回时间集合。包含 \(1\) 的正整数集合最大公约数为 \(1\)，所以 \(d(i)=1\)，即状态 \(i\) 是非周期的。</p>
+</div>
+
+<h2 id="ex-3-13">【例题 3.13】</h2>
+<div class="question-box">
+  <span class="label">题目</span>
+  <p>证明每个 \(M&lt;\infty\) 状态马尔科夫链包含至少一个常返态集合。</p>
+</div>
+<div class="answer-box">
+  <span class="label">解答</span>
+  <p>由于状态总数 \(M&lt;\infty\)，任意无限长样本路径必然无限次访问至少一个状态。从任一状态出发，其可达状态中必存在一个闭强连通子类（否则有限图中将无限延伸出新的未重复状态，不可能）。该闭类中的状态离开后再也无法到达类外，且彼此互通，因此构成常返态集合。</p>
+</div>
+
+<h2 id="ex-3-14">【例题 3.14】</h2>
+<div class="question-box">
+  <span class="label">题目</span>
+  <p>考虑一个有限状态的马尔可夫链，其中某个给定的状态，比如状态 1，可以从任何其他状态到达。证明该链恰好有一个常返类 \(\mathcal{R}\)，且状态 \(1\in\mathcal{R}\)。（注意，此时该链是单链。）</p>
+</div>
+<div class="answer-box">
+  <span class="label">解答</span>
+  <p>因链有限，从状态 1 出发最终必进入某个常返类 \(C\)。如果 \(1\notin C\)，则状态 1 是瞬态。但已知从任何状态（包括 \(C\) 中状态）都可达状态 1，这与常返类 \(C\) 是闭集矛盾。故 \(1\in C\)，即 \(1\) 属于某常返类 \(\mathcal{R}\)。</p>
+  <p>若还存在另一个常返类 \(C'\neq\mathcal{R}\)，从 \(C'\) 也应可达状态 1，进而进入 \(\mathcal{R}\)，同样与 \(C'\) 的闭性矛盾。因此恰好只有一个常返类 \(\mathcal{R}\)，且 \(1\in\mathcal{R}\)。</p>
+</div>
+
+<h2 id="ex-3-16">【例题 3.16】</h2>
+<div class="question-box">
+  <span class="label">题目</span>
+  <p>如何将图 3.5 推广到任意数量（\(M\ge 3\)）的状态，其中包含一个 \(M\) 个节点的环和一个 \(M-1\) 个节点的环。对于 \(M=4\)，假设节点 1 是不在 \(M-1\) 个节点的环中的节点。列出从节点 1 在 \(n\) 步内可以到达的状态集合，其中 \(n\le 12\)，并证明定理 3.15 中的界限等式满足。解释为什么该结果对于所有更大的 \(M\) 也成立。</p>
+</div>
+<div class="answer-box">
+  <span class="label">解答</span>
+  <p><strong>推广（Wielandt 图）：</strong>节点为 \(\{1,2,\dots,M\}\)，边为 \(1\to 2\)，\(k\to k+1\)（\(2\le k\le M-1\)），以及 \(M\to 1\)、\(M\to 2\)。其中 \(1\to 2\to\cdots\to M\to 1\) 是长度 \(M\) 的环，\(2\to 3\to\cdots\to M\to 2\) 是长度 \(M-1\) 的环，节点 1 为额外节点。</p>
+  <p><strong>\(M=4\) 时从节点 1 出发，\(n\le 12\) 可达状态集合：</strong></p>
+  <div class="formula">
+    \[
+\begin{aligned}
+n=0 &: \{1\},\quad n=1:\{2\},\quad n=2:\{3\},\quad n=3:\{4\},\\
+n=4 &: \{1,2\},\quad n=5:\{2,3\},\quad n=6:\{3,4\},\\
+n=7 &: \{1,2,4\},\quad n=8:\{1,2,3\},\quad n=9:\{2,3,4\},\\
+n=10 &: \{1,2,3,4\},\quad n=11:\{1,2,3,4\},\quad n=12:\{1,2,3,4\}.
+\end{aligned}
+\]
+  </div>
+  <p>可见 \(n=9=(4-1)^2\) 时 \(1\) 不在可达集合中，故 \(P_{11}^{9}=0\)；而当 \(n&gt;9\) 时，所有状态均可达。对一般 \(M\)，从 1 返回 1 的步数形如 \(aM+b(M-1)\)（\(a\ge 1,b\ge 0\)），其 Frobenius 不可表示上界恰为 \((M-1)^2\)。</p>
+</div>
+
+<h2 id="ex-3-17">【例题 3.17】</h2>
+<div class="question-box">
+  <span class="label">题目</span>
+  <p>考虑一个具有一个常返类的马尔可夫链，该常返类包含 \(r\) 个状态，记为 \(\{1,2,\dots,r\}\)，并且还有 \(M-r\) 个其他瞬态状态。证明对于所有 \(j\le r\) 和 \(n\ge (r-1)^2+1+M-r\)，有 \(P_{ij}^n&gt;0\)。</p>
+</div>
+<div class="answer-box">
+  <span class="label">解答</span>
+  <p>从任意状态进入常返类至多需要 \(M-r\) 步。进入常返类后，类内共有 \(r\) 个状态，由 \(r\) 状态遍历链的 Wielandt 界，经过至少 \((r-1)^2+1\) 步可达类内任意状态 \(j\)。两者相加即得：
+  \[
+n\ge (r-1)^2+1+M-r.
+\]
+  故对所有 \(j\le r\) 有 \(P_{ij}^n&gt;0\)。</p>
+</div>
+
+<h2 id="ex-3-18">【例题 3.18】</h2>
+<div class="question-box">
+  <span class="label">题目</span>
+  <p>(a) 假设有一个具有 \(M\ge 3\) 个状态的任意遍历马尔可夫链中最小循环的状态数为 \(\tau\)。证明对于所有 \(n\ge (M-2)\tau+M\)，有 \(P_{ij}^n&gt;0\)。提示：参考定理 3.15 的证明。</p>
+  <p>(b) 对于 \(\tau=1\)，画出一个具有 \(M\ge 3\) 个状态的遍历马尔可夫链的图（适用于任意 \(M\)），其中存在 \(i,j\) 使得当 \(n=2M-3\) 时 \(P_{ij}^n=0\)。提示：参考图 3.5。</p>
+  <p>(c) 对于任意 \(\tau&lt;M-1\)，画出一个具有 \(M\) 个状态的遍历马尔可夫链的图（适用于任意 \(M\)），其中存在 \(i,j\) 使得当 \(n=(M-2)\tau+M-1\) 时 \(P_{ij}^n=0\)。</p>
+</div>
+<div class="answer-box">
+  <span class="label">解答</span>
+  <p><strong>(a)</strong> 将状态沿有向生成树和环分解，最小环长 \(\tau\) 可调节步长模 \(\tau\) 的余数。覆盖所有模余数最多需绕行 \((M-2)\) 次，主干路径最长 \(M\) 步，故 \(n\ge (M-2)\tau+M\) 时全部可达。</p>
+  <p><strong>(b)</strong> 在节点 \(M\) 加自环（\(\tau=1\)），同时保留长度为 \(M-1\) 的环（如 \(1\to2\to\cdots\to M-1\to1\) 及 \(M-1\to M\to M\) 等），即可使从某起点到终点的最短可调长度推迟到 \(2M-3\)。</p>
+  <p><strong>(c)</strong> 取共享路径长 \(M-\tau-1\)，构造长度为 \(\tau\) 与 \(M-1\) 的两个环，在 \(n=(M-2)\tau+M-1\) 处恰留出不可达空档。</p>
+</div>
+
+<h2 id="ex-3-29">【例题 3.29】</h2>
+<div class="question-box">
+  <span class="label">题目</span>
+  <p>考虑一个由 \(\kappa&gt;1\) 个遍历集合组成的马尔可夫链。很容易看出，有 \(\kappa\) 个不同的稳态向量。每个遍历集合将具有一个特征值等于 1，其右特征向量在该集合的状态上为 1，其他地方为 0。因此，每个常返类的稳态向量在同一常返类的每个状态上都严格为正，而在所有其他状态上都为零。然后，\([P^n]\) 将收敛到一个分块对角矩阵，其中每个遍历集合内的行是相同的。</p>
+</div>
+<div class="answer-box">
+  <span class="label">解答</span>
+  <p>各常返类 \(C_k\)（\(k=1,\dots,\kappa\)）各自不可约，内部存在唯一平稳分布 \(\pi^{(k)}\) 且分量严格为正。特征值 1 对应 \(\kappa\) 重根，右特征向量为各闭类的示性向量。当 \(n\to\infty\) 时，同一类内的各行均收敛到该类对应的平稳分布，瞬态块趋于 0，故极限矩阵为分块结构且每块行相同。</p>
+</div>
+
+<h2 id="prob-1">习题 1：三步概率计算</h2>
+<div class="question-box">
+  <span class="label">题目</span>
+  <p>假设 \(\mathbf{X}=(X_n,n\ge 0)\) 是一个状态空间为 \(\{1,2,3\}\) 的马尔可夫链，转移矩阵为
+  \[
+\mathbf{P}=\begin{pmatrix}0.3 &amp; 0.2 &amp; 0.5\\ 0.5 &amp; 0.1 &amp; 0.4\\ 0.5 &amp; 0.2 &amp; 0.3\end{pmatrix}
+  \]
+  如果 \(\boldsymbol{p}_0=(0.5,0.5,0)\)，求
+  (1) \(P(X_0=2,X_1=2,X_2=1)\)；
+  (2) \(P(X_1=2,X_2=2,X_3=1)\)。</p>
+</div>
+<div class="answer-box">
+  <span class="label">解答</span>
+  <p>(1) \(P(X_0=2,X_1=2,X_2=1)=p_0(2)P_{22}P_{21}=0.5\times0.1\times0.5=0.025\)。</p>
+  <p>(2) 一步后分布 \(\boldsymbol{p}_1=\boldsymbol{p}_0\mathbf{P}=(0.4,\ 0.15,\ 0.45)\)，故：
+  \[
+P(X_1=2,X_2=2,X_3=1)=p_1(2)P_{22}P_{21}=0.15\times0.1\times0.5=0.0075.
+\]</p>
+</div>
+
+<h2 id="prob-2">习题 2：常返、瞬态与周期</h2>
+<div class="question-box">
+  <span class="label">题目</span>
+  <p>假设 \(\mathbf{X}=(X_n,n\ge 0)\) 是马尔可夫链，状态空间为 \(\{1,2,3,4\}\)，转移概率矩阵为
+  \[
+\mathbf{P}=\begin{pmatrix}\frac{1}{2} &amp; \frac{1}{2} &amp; 0 &amp; 0\\ 1 &amp; 0 &amp; 0 &amp; 0\\ 0 &amp; \frac{1}{3} &amp; \frac{2}{3} &amp; 0\\ \frac{1}{2} &amp; 0 &amp; \frac{1}{2} &amp; 0\end{pmatrix}
+  \]
+  问：哪些状态是常返的，哪些是瞬时的？并求每个状态的周期。</p>
+</div>
+<div class="answer-box">
+  <span class="label">解答</span>
+  <ul>
+    <li>\(\{1,2\}\) 互通且闭合，是<strong>常返类</strong>；因 \(P_{11}=1/2&gt;0\)，周期为 \(1\)（非周期）。</li>
+    <li>状态 3 有自环 \(P_{33}=2/3\)，但以 \(1/3\) 进入 2，不再返回，是<strong>瞬态</strong>。</li>
+    <li>状态 4 转移到 1 或 3，也是<strong>瞬态</strong>。</li>
+  </ul>
+</div>
+
+<h2 id="prob-3">习题 3：图链的分类与周期</h2>
+<div class="question-box">
+  <span class="label">题目</span>
+  <p>考虑下图马尔可夫链，问：
+  (1) 状态可以分为几类？
+  (2) 各类的周期分别是什么？
+  (3) 哪些状态是常返的，哪些状态是瞬时的？</p>
+</div>
+<div class="answer-box">
+  <span class="label">解答</span>
+  <p>图中右侧 \(\{a,b,c,d,e\}\) 通过 \(a\to 1\) 单向进入左侧 \(\{1,2,3,4,5,6,7\}\)，无返回边。</p>
+  <ul>
+    <li><strong>(1)</strong> 分为两类：\(\{a,b,c,d,e\}\)（瞬态类）与 \(\{1,2,3,4,5,6,7\}\)（常返闭类）。</li>
+    <li><strong>(2)</strong> 右侧含 4 环与 5 环，\(\gcd(4,5)=1\)，周期 \(1\)；左侧含环长 6 与 3/2 环结构，\(\gcd=1\)，周期 \(1\)。</li>
+    <li><strong>(3)</strong> 常返：\(\{1,2,3,4,5,6,7\}\)；瞬态：\(\{a,b,c,d,e\}\)。</li>
+  </ul>
+</div>
+
+<h2 id="prob-4">习题 4：P1 与 P2 的分类与连通类</h2>
+<div class="question-box">
+  <span class="label">题目</span>
+  <p>假设 \(\mathbf{X}=(X_n,n\ge 0)\) 是马尔可夫链，请分别考虑转移矩阵 P1 与 P2（见原题），回答：
+  (1) 分别对两个状态空间进行分类；
+  (2) 分别列出对应的连通类；
+  (3) 各自连通类之间互通吗？</p>
+</div>
+<div class="answer-box">
+  <span class="label">解答</span>
+  <ul>
+    <li><strong>P1：</strong>连通类为 \(\{1,2\}\)（常返，周期 1）与 \(\{3,4,5\}\)（常返，周期 2）。两类闭且互不互通。</li>
+    <li><strong>P2：</strong>连通类为 \(\{1,2\}\)（瞬态）与 \(\{3,4,5\}\)（常返，周期 2）。\(\{1,2\}\) 可单向进入 \(\{3,4,5\}\)，不互通。</li>
+  </ul>
+</div>
+
+<h2 id="prob-5">习题 5：天气分布演化</h2>
+<div class="question-box">
+  <span class="label">题目</span>
+  <p>转移矩阵 \(\mathbf{P}=\begin{pmatrix}1/2 &amp; 1/2\\ 1/3 &amp; 2/3\end{pmatrix}\)，已知今天多云（状态 1），求 3 天、5 天、10 天及更长时间以后的天气分布。</p>
+</div>
+<div class="answer-box">
+  <span class="label">解答</span>
+  <p>特征值 \(1,1/6\)，平稳分布 \(\boldsymbol{\pi}=(2/5,3/5)\)。初态 \((1,0)\) 经 \(n\) 步：
+  \[
+\boldsymbol{p}_n=\left(\frac{2}{5}+\frac{3}{5}\left(\frac{1}{6}\right)^n,\quad \frac{3}{5}-\frac{3}{5}\left(\frac{1}{6}\right)^n\right).
+\]
+  代入 \(n=3,5,10\) 并令 \(n\to\infty\)，极限收敛到 \((0.4,\ 0.6)\)。</p>
+</div>
+
+<h2 id="prob-6">习题 6：双球瓮模型</h2>
+<div class="question-box">
+  <span class="label">题目</span>
+  <p>瓮中总含有两个球（红/蓝）。每时期随机取一球放回一新球，同色概率 0.8，反色概率 0.2。开始两球皆红，求第五次取到红球的概率。</p>
+</div>
+<div class="answer-box">
+  <span class="label">解答</span>
+  <p>设红球数为状态 \(0,1,2\)，转移矩阵：
+  \[
+\mathbf{P}=\begin{pmatrix}0.8 &amp; 0.2 &amp; 0\\ 0.1 &amp; 0.8 &amp; 0.1\\ 0 &amp; 0.2 &amp; 0.8\end{pmatrix}.
+\]
+  由初始 \(X_0=2\) 迭代 4 步得分布，第 5 次取红概率为：
+  \[
+p_4(2)+\frac{1}{2}p_4(1)=0.622+0.2176=0.8396.
+\]</p>
+</div>
+
+<h2 id="prob-7">习题 7：9 球入 8 瓮</h2>
+<div class="question-box">
+  <span class="label">题目</span>
+  <p>9 个球等可能分配到 8 个瓮中，求分配 9 次后恰有 3 个瓮非空的概率。</p>
+</div>
+<div class="answer-box">
+  <span class="label">解答</span>
+  <p>选 3 个瓮 \(\binom{8}{3}=56\)，满射数 \(3^9-3\cdot 2^9+3=18150\)：
+  \[
+P=\frac{56\times18150}{8^9}=\frac{1016400}{134217728}\approx 0.007573.
+\]</p>
+</div>
+
+<h2 id="prob-8">习题 8：连续 3 次正面</h2>
+<div class="question-box">
+  <span class="label">题目</span>
+  <p>独立掷公平硬币，\(N\) 为首次出现连续 3 次正面的抛掷次数。求 (1) \(P(N\le 8)\)；(2) \(P(N=8)\)。</p>
+</div>
+<div class="answer-box">
+  <span class="label">解答</span>
+  <p>由状态 \(\{0,1,2\}\) 递推得 \(P(N&gt;7)=81/128,\ P(N&gt;8)=149/256\)。因此：
+  \[
+P(N\le 8)=\frac{107}{256},\qquad P(N=8)=\frac{13}{256}.
+\]</p>
+</div>
+
+<h2 id="prob-9">习题 9：平均首次到达时间</h2>
+<div class="question-box">
+  <span class="label">题目</span>
+  <p>4 状态链矩阵如原题，计算从各状态到状态 1 的平均首次到达时间，及从状态 1 到各状态的平均首次到达时间。</p>
+</div>
+<div class="answer-box">
+  <span class="label">解答</span>
+  <p>到状态 1：从状态 1 为 \(0\)，从状态 2、3 均为 \(5\)，从状态 4 为 \(7\)。</p>
+  <p>从状态 1 出发到各状态：到 1 为 \(0\)；到 2、3 均为 \(43/11\)；到 4 为 \(7\)。若求首次返回 1，则为 \(7/2\)。</p>
+</div>
+
+<h2 id="prob-10">习题 10：模式博弈公平性</h2>
+<div class="question-box">
+  <span class="label">题目</span>
+  <p>甲、乙、丙抛硬币博弈，讨论以下四条规则的公平性。</p>
+</div>
+<div class="answer-box">
+  <span class="label">解答</span>
+  <ul>
+    <li>(1) 公平：各 \(1/2\)。</li>
+    <li>(2) 公平：各 \(1/8\)，和 \(3/4\)。</li>
+    <li>(3) 公平：共享前缀 HH，一旦进入 HH，下一抛定胜负，各 \(1/2\)。</li>
+    <li>(4) 不公平：甲（HHT）胜率 \(3/4\)，乙（HTT）胜率 \(1/4\)，甲占优。</li>
+  </ul>
+</div>
+
+<h2 id="prob-11">习题 11：雨伞问题</h2>
+<div class="question-box">
+  <span class="label">题目</span>
+  <p>某人有 \(M\) 把伞在办公室和家之间往返，下雨概率 \(p\)，求出门上班时碰到下雨且没有雨伞的概率。</p>
+</div>
+<div class="answer-box">
+  <span class="label">解答</span>
+  <p>以家中伞数为状态，稳态分布为：
+  \[
+\pi_0=\frac{1-p}{M+1-p},\qquad \pi_k=\frac{1}{M+1-p}\ (k\ge 1).
+\]
+  所求概率为：
+  \[
+\pi_0\cdot p=\frac{p(1-p)}{M+1-p}.
+\]</p>
+</div>
+
+<h2 id="prob-12">习题 12：循环矩阵极限与平稳分布</h2>
+<div class="question-box">
+  <span class="label">题目</span>
+  <p>状态空间 \(\{0,1,\dots,m\}\)，循环转移矩阵（见原题），\(0&lt;p_0&lt;1\)。求 \(\lim_{n\to\infty}p_{ij}^{(n)}\) 以及平稳分布。</p>
+</div>
+<div class="answer-box">
+  <span class="label">解答</span>
+  <p>矩阵为双随机循环矩阵，\(p_0&gt;0\) 保证非周期、不可约，故极限存在且平稳分布均匀：
+  \[
+\pi_j=\frac{1}{m+1},\qquad \lim_{n\to\infty}p_{ij}^{(n)}=\frac{1}{m+1}.
+\]</p>
+</div>
+
+<h2 id="prob-13">习题 13：群体积极/消极演化</h2>
+<div class="question-box">
+  <span class="label">题目</span>
+  <p>\(N\) 个个体，积极保持积极概率 \(\alpha\)，消极保持消极概率 \(\beta\)。令 \(X_n\) 为时段 \(n\) 积极个体数。
+  (a) 证明 \(\{X_n\}\) 是马尔可夫链；(b) 求 \(E[X_n\mid X_0=i]\)；(c) 推导转移概率；(d) 求恰有 \(j\) 个积极的长期比例。</p>
+</div>
+<div class="answer-box">
+  <span class="label">解答</span>
+  <p><strong>(a)</strong> 给定 \(X_n=i\)，下一时段积极数 \(X_{n+1}=\text{Bin}(i,\alpha)+\text{Bin}(N-i,1-\beta)\)，仅依赖当前 \(i\)，故是马尔可夫链。</p>
+  <p><strong>(b)</strong> 令 \(r=\alpha+\beta-1\)，\(\mu^*=\frac{N(1-\beta)}{2-\alpha-\beta}\)，则：
+  \[
+E[X_n\mid X_0=i]=\mu^*+r^n(i-\mu^*).
+\]</p>
+  <p><strong>(c)</strong> 转移概率：
+  \[
+P_{ij}=\sum_{k=0}^{\min(i,j)}\binom{i}{k}\alpha^k(1-\alpha)^{i-k}\binom{N-i}{j-k}(1-\beta)^{j-k}\beta^{N-i-j+k}.
+\]</p>
+  <p><strong>(d)</strong> 单个个体稳态积极概率 \(q=\frac{1-\beta}{2-\alpha-\beta}\)，长期恰有 \(j\) 个积极的平稳比例为：
+  \[
+\pi_j=\binom{N}{j}q^j(1-q)^{N-j}.
+\]</p>
+</div>
+
+</div>
+</body>
+</html>
